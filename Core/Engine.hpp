@@ -31,6 +31,10 @@ struct Result {
     std::string commit;
 };
 class Session {
+    // Keep just the kind of preceding input, never a copy of a URL or number.
+    enum class Context { none, number, literal };
+    Context context_ = Context::none;
+    Result literal(char suffix, bool more);
     std::string raw_;
     Choices choices_;
     std::size_t offset_ = 0;

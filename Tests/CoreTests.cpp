@@ -1,3 +1,4 @@
+#include "InputTests.hpp"
 #include "Baseline.hpp"
 #include "BridgeTests.hpp"
 #include "PersonalTests.hpp"
@@ -14,6 +15,7 @@ int main() {
     Lexicon lex("Data");
     testPersonal(lex);
     testBridge();
+    testInput(lex);
     if (!testBaseline(lex)) return 1;
     const std::pair<std::string,std::string> examples[]={
         {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
@@ -61,13 +63,15 @@ int main() {
     assert(s.raw()=="nihao");
     assert(s.key('\r',lex).commit=="nihao");
     type("zzzz");
-    assert(s.key(' ',lex).commit.empty() && s.raw()=="zzzz");
+    assert(s.key(' ',lex).commit=="zzzz " && s.raw().empty());
+    type("zzzz");
     assert(s.key(27,lex).handled && s.raw().empty());
     assert(!s.key(' ',lex).handled && !s.key('1',lex).handled && !s.key('A',lex).handled);
+    s.clear();
     type("ni");
     s.clear();
     assert(s.choices().empty() && s.raw().empty() && !s.key(' ',lex).handled);
-    type(std::string(90,'q'));
+    type(std::string(limit,'q'));
     assert(s.raw().size()==limit);
     s.clear();
     std::mt19937 rng(42);

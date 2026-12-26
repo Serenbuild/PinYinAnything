@@ -176,6 +176,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal) const {
 }
 
 void Session::clear() {
+    context_=Context::none;
     std::fill(raw_.begin(),raw_.end(),'\0');
     raw_.clear();
     choices_.clear();
@@ -189,12 +190,35 @@ Result Session::finish(std::string text) {
     clear();
     return {true,std::move(text)};
 }
+Result Session::literal(char suffix, bool more) {
+    auto output=finish(raw_+suffix);
+    if (more) context_=Context::literal;
+    return output;
+}
 Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
-    if (letter(c) || (c=='\'' && !raw_.empty())) {
-        if (raw_.size()<limit && !(c=='\'' && raw_.back()=='\'')) {
-            raw_+=c;
-            refresh(lex,personal);
+    const bool digit=c>='0' && c<='9';
+    const bool upper=c>='A' && c<='Z';
+    const bool printable=c>='!' && c<='~';
+    if (raw_.empty()) {
+        if (context_==Context::literal && printable && c!=',' && c!=';')
+            return {false,{}};
+        const bool number=context_==Context::number;
+        context_=Context::none;
+        if (digit) {
+            context_=Context::number;
+            return {false,{}};
         }
+        if (number && (c=='.' || c==':')) return {false,{}};
+        if (upper) {
+            context_=Context::literal;
+            return {false,{}};
+        }
+    }
+    if (letter(c) || (c=='\'' && !raw_.empty())) {
+        if (raw_.size()>=limit || (c=='\'' && raw_.back()=='\''))
+            return literal(c,true);
+        raw_+=c;
+        refresh(lex,personal);
         return {true,{}};
     }
     if (!raw_.empty()) {
@@ -205,18 +229,28 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             refresh(lex,personal);
             return {true,{}};
         }
-        if (c=='-' || c=='=') {
-            if (c=='-' && offset_>=pageSize) offset_-=pageSize;
-            if (c=='=' && offset_+pageSize<choices_.size()) offset_+=pageSize;
+        const bool latin=!choices_.empty() && !choices_.front().empty()
+            && static_cast<unsigned char>(choices_.front()[0])<128
+            && choices_.front().find(' ')==std::string::npos;
+        if (c=='-' && offset_>=pageSize) {
+            offset_-=pageSize;
             return {true,{}};
         }
-        if (c==' ' || (c>='0' && c<='9')) {
-            auto index=offset_+(c==' '?0:static_cast<std::size_t>(c-'1'));
+        if (c=='=' && offset_+pageSize<choices_.size()) {
+            offset_+=pageSize;
+            return {true,{}};
+        }
+        if (c==' ' || digit) {
             if (c==' ' || (c>='1' && c<='5')) {
+                const auto index=offset_+(c==' '?0:static_cast<std::size_t>(c-'1'));
                 if (index<choices_.size()) return finish(choices_[index]);
             }
-            return {true,{}};
+            // No such candidate. Do not discard a space or a version digit.
+            return literal(c,digit);
         }
+        if ((c=='.' || c==':') && (choices_.empty() || latin || raw_=="www" ||
+                                   raw_=="localhost" || raw_=="http" || raw_=="https"))
+            return literal(c,true);
     }
     const char* punct=nullptr;
     switch (c) {
@@ -233,8 +267,9 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
     if (punct) {
         if (raw_.empty()) return finish(punct);
         if (!choices_.empty()) return finish(choices_[offset_]+punct);
-        return {true,{}};
+        return literal(c,false);
     }
+    if (!raw_.empty() && printable) return literal(c,true);
     clear();
     return {false,{}};
 }

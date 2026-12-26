@@ -134,11 +134,12 @@ final class InputController: IMKInputController {
             reset()
             return false
         }
-        if learn && !PYASecureInput() {
+        if PYASecureInput() { reset() }
+        else if learn {
             if composition.confirm(runtime.engine, caret: index, time: event.timestamp) {
                 runtime.store.schedule()
             }
-        } else { composition.reset() }
+        }
         return handled
     }
 }
