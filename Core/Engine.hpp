@@ -1,4 +1,5 @@
 #pragma once
+#include "Keys.h"
 #include "Personal.hpp"
 #include <cstddef>
 #include <string>
@@ -38,13 +39,17 @@ class Session {
     std::string raw_;
     Choices choices_;
     std::size_t offset_ = 0;
-    void refresh(const Lexicon& lex,const Personal* personal);
+    std::size_t cursor_=0, selectionLength_=0;
+    void refresh(const Lexicon& lex,const Personal* personal,bool moved=false);
+    Result select(std::string text,const Lexicon& lex,const Personal* personal);
     Result finish(std::string text);
 public:
     void clear();
     const auto& raw() const { return raw_; }
     const auto& choices() const { return choices_; }
     std::size_t offset() const { return offset_; }
+    std::size_t cursor() const { return cursor_; }
+    std::size_t selectionLength() const { return selectionLength_; }
     // Printable ASCII plus \b, \r and ESC. Call clear on focus changes.
     Result key(char ch, const Lexicon& lex,const Personal* personal=nullptr);
 };

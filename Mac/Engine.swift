@@ -27,6 +27,12 @@ final class Engine {
 
 struct CandidatePage {
     let reading: String
+    let cursor: Int
+    let selectingPrefix: Bool
+    var displayReading: String {
+        guard cursor < reading.count else { return reading }
+        return String(reading.prefix(cursor)) + "│" + String(reading.dropFirst(cursor))
+    }
     let items: [String]
     let number: Int
     let pages: Int
@@ -67,7 +73,9 @@ final class Composition {
                 items.append(String(cString: value))
             }
         }
-        return CandidatePage(reading: String(cString: raw), items: items,
+        return CandidatePage(reading: String(cString: raw), cursor: Int(pya_cursor(handle)),
+                             selectingPrefix: Int(pya_selection_length(handle)) < strlen(raw),
+                             items: items,
                              number: 1 + offset / width, pages: (count + width - 1) / width,
                              atLimit: strlen(raw) >= Int(pya_limit()))
     }

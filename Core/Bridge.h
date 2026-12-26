@@ -1,4 +1,5 @@
 #pragma once
+#include "Keys.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -26,6 +27,8 @@ bool pya_shift(PYASession*, int key, bool down, bool other, double time);
 void pya_cancel_shift(PYASession*);
 bool pya_press(PYASession*, PYAEngine*, uint8_t);
 const char* pya_raw(const PYASession*);
+int pya_cursor(const PYASession*);
+int pya_selection_length(const PYASession*);
 const char* pya_commit(const PYASession*);
 bool pya_learnable(const PYASession*);
 // Call only after the host accepted the commit. Negative caret means unknown.

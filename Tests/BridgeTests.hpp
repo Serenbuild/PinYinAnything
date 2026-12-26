@@ -35,6 +35,27 @@ inline void testBridge() {
     assert(std::string(pya_candidate(s,0))=="时间");
     type("\r");
     assert(!pya_learnable(s));
+    pya_reset(s);
+    pya_enable(e,true);
+    pya_clear(e);
+    for (int i=0;i<2;++i) {
+        type("shijianshijie");
+        type(std::string(6,PYA_KEY_LEFT));
+        assert(pya_cursor(s)==7 && pya_selection_length(s)==7);
+        type("2");
+        assert(std::string(pya_commit(s))=="事件" && std::string(pya_raw(s))=="shijie");
+        assert(pya_confirm(s,e,-1,i)==(i==1));
+        type(" ");
+        assert(std::string(pya_commit(s))=="世界");
+        pya_reset(s);
+    }
+    assert(std::string(pya_snapshot(e))=="PYA1 1\nshijian\t事件\t2\nEND 1\n");
+    type("github.");
+    assert(std::string(pya_commit(s))=="github." && !pya_learnable(s));
+    assert(!pya_press(s,e,'c') && !*pya_raw(s));
+    pya_reset(s);
+    type("v0");
+    assert(std::string(pya_commit(s))=="v0" && !pya_learnable(s));
     pya_release(s);
     pya_release(other);
     pya_destroy(e);

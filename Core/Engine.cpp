@@ -177,21 +177,36 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal) const {
 
 void Session::clear() {
     context_=Context::none;
+    cursor_=selectionLength_=0;
     std::fill(raw_.begin(),raw_.end(),'\0');
     raw_.clear();
     choices_.clear();
     offset_=0;
 }
-void Session::refresh(const Lexicon& lex,const Personal* personal) {
+void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
     offset_=0;
-    choices_=lex.lookup(raw_,personal);
+    // Moving offers a prefix. Editing immediately restores whole-string lookup.
+    selectionLength_=moved && cursor_ ? cursor_ : raw_.size();
+    if (selectionLength_<raw_.size() && raw_[selectionLength_-1]=='\'') --selectionLength_;
+    choices_=lex.lookup(raw_.substr(0,selectionLength_),personal);
+}
+Result Session::select(std::string text,const Lexicon& lex,const Personal* personal) {
+    if (selectionLength_==raw_.size()) return finish(std::move(text));
+    auto cut=selectionLength_;
+    if (raw_[cut]=='\'') ++cut;
+    raw_.erase(0,cut);
+    cursor_=raw_.size();
+    refresh(lex,personal);
+    return {true,std::move(text)};
 }
 Result Session::finish(std::string text) {
     clear();
     return {true,std::move(text)};
 }
 Result Session::literal(char suffix, bool more) {
-    auto output=finish(raw_+suffix);
+    auto value=raw_;
+    value.insert(cursor_,1,suffix);
+    auto output=finish(std::move(value));
     if (more) context_=Context::literal;
     return output;
 }
@@ -215,17 +230,33 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         }
     }
     if (letter(c) || (c=='\'' && !raw_.empty())) {
-        if (raw_.size()>=limit || (c=='\'' && raw_.back()=='\''))
+        if (raw_.size()>=limit || (c=='\'' && (!cursor_ || raw_[cursor_-1]=='\'' ||
+                                               (cursor_<raw_.size() && raw_[cursor_]=='\''))))
             return literal(c,true);
-        raw_+=c;
+        raw_.insert(cursor_,1,c);
+        ++cursor_;
         refresh(lex,personal);
         return {true,{}};
     }
     if (!raw_.empty()) {
         if (c==27) return finish({});
         if (c=='\r') return finish(raw_);
-        if (c=='\b') {
-            raw_.pop_back();
+        if (c==PYA_KEY_LEFT || c==PYA_KEY_RIGHT || c==PYA_KEY_HOME || c==PYA_KEY_END) {
+            if (c==PYA_KEY_LEFT && cursor_) --cursor_;
+            if (c==PYA_KEY_RIGHT && cursor_<raw_.size()) ++cursor_;
+            if (c==PYA_KEY_HOME) cursor_=0;
+            if (c==PYA_KEY_END) cursor_=raw_.size();
+            refresh(lex,personal,true);
+            return {true,{}};
+        }
+        if (c==PYA_KEY_PAGE_UP || c==PYA_KEY_PAGE_DOWN) {
+            if (c==PYA_KEY_PAGE_UP && offset_>=pageSize) offset_-=pageSize;
+            if (c==PYA_KEY_PAGE_DOWN && offset_+pageSize<choices_.size()) offset_+=pageSize;
+            return {true,{}};
+        }
+        if (c=='\b' || c==PYA_KEY_DELETE) {
+            if (c=='\b' && cursor_) raw_.erase(--cursor_,1);
+            if (c==PYA_KEY_DELETE && cursor_<raw_.size()) raw_.erase(cursor_,1);
             refresh(lex,personal);
             return {true,{}};
         }
@@ -243,7 +274,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         if (c==' ' || digit) {
             if (c==' ' || (c>='1' && c<='5')) {
                 const auto index=offset_+(c==' '?0:static_cast<std::size_t>(c-'1'));
-                if (index<choices_.size()) return finish(choices_[index]);
+                if (index<choices_.size()) return select(choices_[index],lex,personal);
             }
             // No such candidate. Do not discard a space or a version digit.
             return literal(c,digit);
@@ -266,7 +297,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
     }
     if (punct) {
         if (raw_.empty()) return finish(punct);
-        if (!choices_.empty()) return finish(choices_[offset_]+punct);
+        if (!choices_.empty()) return select(choices_[offset_]+punct,lex,personal);
         return literal(c,false);
     }
     if (!raw_.empty() && printable) return literal(c,true);

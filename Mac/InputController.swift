@@ -88,12 +88,16 @@ final class InputController: IMKInputController {
         case 51: return 8
         case 53: return 27
         case 36, 76: return 13
-        case 116, 121:
-            guard composition.active else { return nil }
-            return event.keyCode == 116 ? 45 : 61
+        case 123: return composition.active ? UInt8(PYA_KEY_LEFT) : nil
+        case 124: return composition.active ? UInt8(PYA_KEY_RIGHT) : nil
+        case 115: return composition.active ? UInt8(PYA_KEY_HOME) : nil
+        case 119: return composition.active ? UInt8(PYA_KEY_END) : nil
+        case 117: return composition.active ? UInt8(PYA_KEY_DELETE) : nil
+        case 116: return composition.active ? UInt8(PYA_KEY_PAGE_UP) : nil
+        case 121: return composition.active ? UInt8(PYA_KEY_PAGE_DOWN) : nil
         default:
             guard let bytes = event.characters?.utf8, bytes.count == 1,
-                  let value = bytes.first, value < 128 else { return nil }
+                  let value = bytes.first, value >= 32, value < 127 else { return nil }
             return value
         }
     }
@@ -108,6 +112,10 @@ final class InputController: IMKInputController {
         if event.type == .flagsChanged {
             if composition.shift(event.keyCode, down: flags.contains(.shift),
                                  other: shortcut || flags.contains(.function), time: event.timestamp) {
+                // Only an explicit Shift tap can commit a pending literal on a mode change.
+                if !runtime.english, let raw = composition.page?.reading {
+                    guard PYAInsert(sender, raw) else { return false }
+                }
                 changeLanguage(nil)
             }
             return false
@@ -121,24 +129,27 @@ final class InputController: IMKInputController {
             return false
         }
         let handled = composition.press(byte, engine: runtime.engine)
+        if let text = composition.output {
+            let learn = composition.learnable
+            let index: Int64 = learn ? PYAGetIndex(sender) : -1
+            guard PYAInsert(sender, text) else {
+                reset()
+                return false
+            }
+            if PYASecureInput() {
+                reset()
+                return handled
+            }
+            if learn && composition.confirm(runtime.engine, caret: index, time: event.timestamp) {
+                runtime.store.schedule()
+            }
+        }
+        // Position any suffix at the new caret after a partial commit.
         if let page = composition.page {
             if candidates == nil { candidates = CandidateWindow() }
             candidates?.show(page, caret: PYAGetCaret(sender))
         } else {
             candidates?.hide()
-        }
-        guard let text = composition.output else { return handled }
-        let learn = composition.learnable
-        let index: Int64 = learn ? PYAGetIndex(sender) : -1
-        guard PYAInsert(sender, text) else {
-            reset()
-            return false
-        }
-        if PYASecureInput() { reset() }
-        else if learn {
-            if composition.confirm(runtime.engine, caret: index, time: event.timestamp) {
-                runtime.store.schedule()
-            }
         }
         return handled
     }

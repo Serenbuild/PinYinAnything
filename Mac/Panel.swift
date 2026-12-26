@@ -50,7 +50,8 @@ final class CandidateWindow {
         var hint = ""
         if page.atLimit { hint = "   已达上限" }
         else if page.pages > 1 { hint = "   \(page.number) / \(page.pages)   −  =" }
-        reading.stringValue = page.reading + hint
+        if page.selectingPrefix && !page.items.isEmpty { hint += "   选前段" }
+        reading.stringValue = page.displayReading + hint
         reading.textColor = .secondaryLabelColor
         let line = NSMutableAttributedString(string: "")
         for (index, word) in page.items.enumerated() {

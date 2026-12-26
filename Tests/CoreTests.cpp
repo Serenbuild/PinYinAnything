@@ -76,12 +76,17 @@ int main() {
     s.clear();
     std::mt19937 rng(42);
     std::string keys="abcdefghijklmnopqrstuvwxyz''=-1234567890 \r\b\033,.?";
+    for (char c:{PYA_KEY_HOME,PYA_KEY_END,PYA_KEY_LEFT,PYA_KEY_RIGHT,PYA_KEY_DELETE,
+                 PYA_KEY_PAGE_UP,PYA_KEY_PAGE_DOWN}) keys+=c;
     for (int i=0;i<20000;++i) {
         auto result=s.key(keys[rng()%keys.size()],lex);
         assert(s.raw().size()<=limit);
         assert(s.offset()%pageSize==0);
         assert(!s.offset() || s.offset()<s.choices().size());
-        if(!result.commit.empty()) assert(s.raw().empty() && s.choices().empty());
+        assert(s.cursor()<=s.raw().size() && s.selectionLength()<=s.raw().size());
+        if(s.raw().empty()) assert(s.choices().empty() && !s.cursor());
+        if(!result.commit.empty() && !s.raw().empty())
+            assert(s.cursor()==s.raw().size() && s.choices()==lex.lookup(s.raw()));
     }
     std::cout<<std::size(examples)<<" top choices, session checks and 20000 seeded keystrokes passed\n";
 }

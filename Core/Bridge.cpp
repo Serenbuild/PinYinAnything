@@ -62,7 +62,7 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
         s->output.clear();
         if (key>127) { pya_reset(s); return false; }
         if (e->personal.enabled() && (key==' ' || (key>='1' && key<='5')))
-            s->reading=s->input.raw();
+            s->reading=s->input.raw().substr(0,s->input.selectionLength());
         auto result=s->input.key(char(key),e->lex,&e->personal);
         s->output=std::move(result.commit);
         if (!result.handled || key==27 || key=='\r' || key=='\b' ||
@@ -71,6 +71,8 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
     } catch (...) { pya_reset(s); return false; }
 }
 const char* pya_raw(const PYASession* s) { return s?s->input.raw().c_str():""; }
+int pya_cursor(const PYASession* s) { return s?int(s->input.cursor()):0; }
+int pya_selection_length(const PYASession* s) { return s?int(s->input.selectionLength()):0; }
 const char* pya_commit(const PYASession* s) { return s?s->output.c_str():""; }
 bool pya_learnable(const PYASession* s) {
     return s && pya::Personal::valid(s->reading,s->output);
