@@ -18,7 +18,9 @@ xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=13.0 
     Mac/Main.mm Core/Engine.cpp -o "$bin"
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
-codesign -d --entitlements - "$app" > build/signed.plist
+rm -f build/signed.plist
+codesign -d --entitlements build/signed.plist --xml "$app"
+plutil -lint build/signed.plist
 python3 Tests/privacy.py build/signed.plist
 "$bin" --self-test
 echo "Bundled dictionary and controller check passed"
