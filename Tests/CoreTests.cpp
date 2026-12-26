@@ -10,7 +10,7 @@ int main() {
     assert(rejected);
     Lexicon lex("Data");
     const std::pair<std::string,std::string> examples[]={
-        {"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
+        {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
         {"nihao","你好"},{"ni'hao","你好"},{"nh","你好"},{"nhsj","你好世界"},
         {"zg","中国"},{"shurufa","输入法"},{"pysrf","拼音输入法"},{"zhongwen","中文"},
         {"zhongguo","中国"},{"nvhai","女孩"},{"lvse","绿色"},{"yinhang","银行"},
