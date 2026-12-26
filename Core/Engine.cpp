@@ -28,6 +28,20 @@ void trim(Paths& list, std::size_t count) {
 Lexicon::Lexicon(const std::string& dir) {
     read(dir+"/hanzi.tsv",false);
     read(dir+"/words.tsv",true);
+    read(dir+"/technical.tsv",true);
+    std::ifstream extras(dir+"/extras.tsv");
+    std::string row;
+    while (std::getline(extras,row)) {
+        std::istringstream fields(row);
+        std::string key,value;
+        if (!(fields>>key) || !std::all_of(key.begin(),key.end(),letter))
+            throw std::runtime_error("Invalid shortcut");
+        while (fields>>value) {
+            std::replace(value.begin(),value.end(),'_',' ');
+            extras_[key].push_back(value);
+        }
+    }
+    if (!extras.eof() || extras_.empty()) throw std::runtime_error("Missing shortcuts");
     for (auto index : {&full_, &initials_}) {
         for (auto& pair : *index) {
             auto& entries = pair.second;
@@ -72,7 +86,7 @@ void Lexicon::read(const std::string& file, bool words) {
     if (!input.eof() || !rows) throw std::runtime_error("Missing dictionary");
 }
 
-Choices Lexicon::lookup(const std::string& raw) const {
+Choices Lexicon::lookup(const std::string& raw,const Personal* personal) const {
     if (raw.empty() || raw.size()>limit) return {};
     std::string key;
     std::vector<std::size_t> cuts;
@@ -94,7 +108,17 @@ Choices Lexicon::lookup(const std::string& raw) const {
         if (src.empty()) continue;
         trim(src,beam);
         for (std::size_t end=i+1; end<=std::min(i+longest_,n); ++end) {
-            const auto it=full_.find(key.substr(i,end-i));
+            const auto segment=key.substr(i,end-i);
+            if (personal && cuts.empty() && !(i==0 && end==n)) {
+                if (const auto* learned=personal->find(segment)) {
+                    for (const auto& term:*learned) {
+                        if (term.first.size()<6 || segment.size()<=term.first.size()/3) continue;
+                        for (const auto& prev:src)
+                            paths[end].push_back({prev.score-45+term.second,prev.text+term.first});
+                    }
+                }
+            }
+            const auto it=full_.find(segment);
             if (it==full_.end()) continue;
             const bool whole=i==0 && end==n;
             std::size_t used=0;
@@ -133,6 +157,21 @@ Choices Lexicon::lookup(const std::string& raw) const {
     for (std::size_t i=0;i<std::min<std::size_t>(5,direct.size());++i) add(direct[i]);
     for (auto& p:paths[n]) add(p);
     for (auto& p:direct) add(p);
+    if (cuts.empty()) {
+        auto extra=extras_.find(key);
+        if (extra!=extras_.end()) {
+            // A leading + reserves slot one for the ordinary Chinese candidate.
+            std::size_t pos=0;
+            for (const auto& value:extra->second) {
+                if (value=="+") { pos=std::min<std::size_t>(1,result.size()); continue; }
+                auto it=std::find(result.begin(),result.end(),value);
+                if (it!=result.end()) result.erase(it);
+                pos=std::min(pos,result.size());
+                result.insert(result.begin()+pos++,value);
+            }
+        }
+        if (personal) personal->rank(key,result);
+    }
     return result;
 }
 
@@ -142,19 +181,19 @@ void Session::clear() {
     choices_.clear();
     offset_=0;
 }
-void Session::refresh(const Lexicon& lex) {
+void Session::refresh(const Lexicon& lex,const Personal* personal) {
     offset_=0;
-    choices_=lex.lookup(raw_);
+    choices_=lex.lookup(raw_,personal);
 }
 Result Session::finish(std::string text) {
     clear();
     return {true,std::move(text)};
 }
-Result Session::key(char c, const Lexicon& lex) {
+Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
     if (letter(c) || (c=='\'' && !raw_.empty())) {
         if (raw_.size()<limit && !(c=='\'' && raw_.back()=='\'')) {
             raw_+=c;
-            refresh(lex);
+            refresh(lex,personal);
         }
         return {true,{}};
     }
@@ -163,7 +202,7 @@ Result Session::key(char c, const Lexicon& lex) {
         if (c=='\r') return finish(raw_);
         if (c=='\b') {
             raw_.pop_back();
-            refresh(lex);
+            refresh(lex,personal);
             return {true,{}};
         }
         if (c=='-' || c=='=') {

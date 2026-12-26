@@ -10,12 +10,12 @@ mkdir -p build
 rm -rf "$app"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
-cp Data/hanzi.tsv Data/words.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
+cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 xcrun swift Tools/Icon.swift "$res/PinTemplate.tiff"
 xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=13.0 \
-    -framework Cocoa -framework InputMethodKit -framework QuartzCore \
-    Mac/Main.mm Core/Engine.cpp -o "$bin"
+    -framework Carbon -framework Cocoa -framework InputMethodKit -framework QuartzCore \
+    Mac/Main.mm Core/Engine.cpp Core/Personal.cpp -o "$bin"
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
 rm -f build/signed.plist

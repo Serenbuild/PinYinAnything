@@ -1,3 +1,4 @@
+#include "PersonalTests.hpp"
 #include "../Core/Engine.hpp"
 #include <cassert>
 #include <iostream>
@@ -9,6 +10,7 @@ int main() {
     try { Lexicon bogus("missing-directory"); } catch (const std::runtime_error&) { rejected=true; }
     assert(rejected);
     Lexicon lex("Data");
+    testPersonal(lex);
     const std::pair<std::string,std::string> examples[]={
         {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
         {"nihao","你好"},{"ni'hao","你好"},{"nh","你好"},{"nhsj","你好世界"},

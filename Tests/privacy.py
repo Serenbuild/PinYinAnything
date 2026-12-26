@@ -9,18 +9,21 @@ for filename in ['Mac/Sandbox.entitlements', *sys.argv[1:]]:
 p=load('Mac/Info.plist')
 if p['InputMethodConnectionName'] != p['CFBundleIdentifier']+'_Connection':
     raise SystemExit('Unexpected IMK connection')
-blocked = re.compile(r'NSURL|NWConnection|CFNetwork|NSPasteboard|AVCapture|CGEventTap|'
+blocked = re.compile(r'NSURLSession|NSURLConnection|NWConnection|CFNetwork|NSPasteboard|AVCapture|CGEventTap|'
     r'addGlobalMonitor|AXUIElement|NSLog|os_log|setMarkedText|'
-    r'NSUserDefaults|NSFileManager|ofstream|fopen|std::c(?:out|err)|'
+    r'NSUserDefaults|ofstream|fopen|std::c(?:out|err)|'
     r'\b(?:socket|connect|sendto|getaddrinfo|system|popen|printf|write)\s*\(')
 for name in ['Core','Mac']:
     for f in Path(name).rglob('*'):
         if f.suffix in {'.hpp','.h','.c','.cc','.cpp','.swift','.m','.mm'}:
-            if blocked.search(f.read_text()): raise SystemExit(f'Check API use in {f}')
+            source=f.read_text()
+            if f.name!='Store.hpp' and re.search('NSFileManager|writeToURL:|writeToFile:|dataWithContentsOfURL:|URLWithString:',source):
+                raise SystemExit(f'Unexpected storage API in {f}')
+            if blocked.search(source): raise SystemExit(f'Check API use in {f}')
 print('Sandbox allowlist and source checks passed')
 pairs=set()
 words=set()
-for name in ['hanzi','words']:
+for name in ['hanzi','words','technical']:
     for line in Path('Data/'+name+'.tsv').read_text().splitlines():
         if line.startswith('#'): continue
         key, text, score=line.split('\t')
@@ -35,3 +38,11 @@ for name in ['hanzi','words']:
                 raise SystemExit('Check phrase: '+text)
             words.add((key,text))
 print(len(set(c for _,c in pairs)), 'characters,',len(words),'phrases checked')
+
+shortcuts=set()
+for line in Path('Data/extras.tsv').read_text().splitlines():
+    key,*items=line.split()
+    if not re.fullmatch('[a-z]+',key) or key in shortcuts or not items or len(set(items))!=len(items):
+        raise SystemExit('Invalid shortcut: '+key)
+    shortcuts.add(key)
+print(len(shortcuts),'shortcuts checked')
