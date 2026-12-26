@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -15,6 +15,8 @@ jobs:
           persist-credentials: false
       - name: Test, verify sandbox, and package
         run: PYA_BENCH=1 make dmg
+      - name: Verify personal dictionary after process restart and clearing
+        run: bash Tests/restart.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: PinYinAnything-preview

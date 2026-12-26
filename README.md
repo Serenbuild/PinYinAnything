@@ -65,6 +65,7 @@ Data/hanzi.tsv 由 Unicode 15.1 Unihan 的 kMandarin、kTGHZ2013、kHanyuPinlu �
 
 - `make test` 运行候选排序、会话隔离、翻页、取消、无效输入和固定随机按键测试，再检查词库格式与源码中列出的敏感 API。
 - `make app` 在 Mac 上额外验证临时签名、签名后的沙盒权限白名单、应用内词库、输入控制器类和独立临时目录中的个人词库读写与清空。生成 DMG 用 `make dmg`。构建不下载第三方依赖。
+- Mac CI 还用 `bash Tests/restart.sh` 在独立临时目录运行三个进程，验证学习、重启恢复和清空后的排序。
 - Linux CI 用 `bash Tests/trace.sh` 跟踪合成按键测试的套接字及文件操作，另跑 AddressSanitizer 和 UndefinedBehaviorSanitizer。只覆盖引擎测试执行的路径，Mac 的本地词库写入由应用自检单独测试。
 - 词表维护时可用 `python3 Tools/unihan.py Unihan_Readings.txt Unihan_Variants.txt` 从 Unicode 15.1 数据重新生成字表，无需在使用输入法时运行。
 - 实机需单独验收。先断网，在文本编辑中输入 nihao，确认选择前正文不变，按空格应得到“你好”。再输入拼音并按 Esc，正文应保持原样。切到另一应用并按空格，确认没有残留候选。检查浏览器、全屏应用和多屏光标定位，确认系统快捷键正常。对照活动监视器观察该进程的网络流量和内存。源码扫描不构成安全证明。
