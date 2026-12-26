@@ -1,8 +1,10 @@
 # PinYinAnything
 
-面向 macOS 的离线中文拼音输入法 · 0.2.0 开发预览
+面向 macOS 的离线中文拼音输入法 · 0.3.0 开发预览
 
-自研 C++17 拼音引擎，使用 Objective-C++ 接入 Apple InputMethodKit。没有第三方输入引擎、在线服务或自动更新。支持 Mac 本地学习、Shift 切换中英文、开发与 AI 术语、表情和符号。目标平台为 macOS 13 及以上，优先验证 Apple Silicon。
+自研 C++17 拼音引擎，使用 Swift + AppKit 接入 Apple InputMethodKit。没有第三方输入引擎、在线服务或自动更新。支持 Mac 本地学习、Shift 切换中英文、开发与 AI 术语、表情和符号。目标平台为 macOS 13 及以上，优先验证 Apple Silicon。
+Swift 负责输入事件、候选窗、模式切换与本地词库读写，通过 C 接口调用拼音引擎。仅保留少量 Objective-C 代码处理宿主应用的异常与安全输入检测。沿用 0.2.0 的个人词库路径和文件格式。
+
 
 ## 在 Mac 上试用
 

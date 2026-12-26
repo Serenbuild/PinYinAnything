@@ -1,0 +1,74 @@
+import Foundation
+
+/// The engine outlives individual clients. No C string escapes a bridge call.
+final class Engine {
+    fileprivate let handle: OpaquePointer
+    init?(dictionary: String) {
+        guard let pointer = dictionary.withCString({ pya_create($0) }) else { return nil }
+        handle = pointer
+    }
+    deinit { pya_destroy(handle) }
+    var count: Int { Int(pya_size(handle)) }
+    var enabled: Bool {
+        get { pya_enabled(handle) }
+        set { pya_enable(handle, newValue) }
+    }
+    func clear() { pya_clear(handle) }
+    func snapshot() -> Data? {
+        guard let bytes = pya_snapshot(handle) else { return nil }
+        return Data(bytes: bytes, count: strlen(bytes))
+    }
+    func restore(_ data: Data) -> Bool {
+        data.withUnsafeBytes { buffer in
+            pya_restore(handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+        }
+    }
+}
+
+struct CandidatePage {
+    let reading: String
+    let items: [String]
+    let number: Int
+    let pages: Int
+    let atLimit: Bool
+}
+
+final class Composition {
+    private let handle = pya_session()
+    deinit { pya_release(handle) }
+    func reset() { pya_reset(handle) }
+    func cancelShift() { pya_cancel_shift(handle) }
+    func shift(_ key: UInt16, down: Bool, other: Bool, time: Double) -> Bool {
+        pya_shift(handle, Int32(key), down, other, time)
+    }
+    var active: Bool {
+        guard let raw = pya_raw(handle) else { return false }
+        return raw.pointee != 0
+    }
+    func press(_ key: UInt8, engine: Engine) -> Bool {
+        pya_press(handle, engine.handle, key)
+    }
+    var output: String? {
+        guard let text = pya_commit(handle), text.pointee != 0 else { return nil }
+        return String(cString: text)
+    }
+    var learnable: Bool { pya_learnable(handle) }
+    func confirm(_ engine: Engine, caret: Int64, time: Double) -> Bool {
+        pya_confirm(handle, engine.handle, caret, time)
+    }
+    var page: CandidatePage? {
+        guard let raw = pya_raw(handle), raw.pointee != 0 else { return nil }
+        let offset = Int(pya_offset(handle))
+        let width = Int(pya_page_size())
+        let count = Int(pya_count(handle))
+        var items = [String]()
+        for index in offset..<min(offset + width, count) {
+            if let value = pya_candidate(handle, Int32(index)) {
+                items.append(String(cString: value))
+            }
+        }
+        return CandidatePage(reading: String(cString: raw), items: items,
+                             number: 1 + offset / width, pages: (count + width - 1) / width,
+                             atLimit: strlen(raw) >= Int(pya_limit()))
+    }
+}

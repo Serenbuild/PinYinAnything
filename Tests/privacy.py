@@ -9,16 +9,18 @@ for filename in ['Mac/Sandbox.entitlements', *sys.argv[1:]]:
 p=load('Mac/Info.plist')
 if p['InputMethodConnectionName'] != p['CFBundleIdentifier']+'_Connection':
     raise SystemExit('Unexpected IMK connection')
-blocked = re.compile(r'NSURLSession|NSURLConnection|NWConnection|CFNetwork|NSPasteboard|AVCapture|CGEventTap|'
+blocked = re.compile(r'URLSession|NSURLConnection|NWConnection|CFNetwork|UIPasteboard|NSPasteboard|AVCapture|CGEventTap|'
     r'addGlobalMonitor|AXUIElement|NSLog|os_log|setMarkedText|'
-    r'NSUserDefaults|ofstream|fopen|std::c(?:out|err)|'
-    r'\b(?:socket|connect|sendto|getaddrinfo|system|popen|printf|write)\s*\(')
+    r'UserDefaults|ofstream|fopen|std::c(?:out|err)|'
+    r'\b(?:socket|connect|sendto|getaddrinfo|system|popen|printf)\s*\(')
 for name in ['Core','Mac']:
     for f in Path(name).rglob('*'):
         if f.suffix in {'.hpp','.h','.c','.cc','.cpp','.swift','.m','.mm'}:
             source=f.read_text()
-            if f.name!='Store.hpp' and re.search('NSFileManager|writeToURL:|writeToFile:|dataWithContentsOfURL:|URLWithString:',source):
+            if f!=Path('Mac/Store.swift') and re.search(r'FileManager|\bwrite\s*\(|Data\(contentsOf:|writeToURL:|writeToFile:|dataWithContentsOfURL:|URLWithString:',source):
                 raise SystemExit(f'Unexpected storage API in {f}')
+            if f==Path('Mac/Store.swift') and ('try bytes.write(to: file, options: .atomic)' not in source or source.count('.write(')!=1):
+                raise SystemExit('Unexpected personal storage path')
             if blocked.search(source): raise SystemExit(f'Check API use in {f}')
 print('Sandbox allowlist and source checks passed')
 pairs=set()

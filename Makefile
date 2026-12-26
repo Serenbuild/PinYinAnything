@@ -1,8 +1,8 @@
 CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -O2
 .PHONY: test app dmg install
-build/tests: Tests/PersonalTests.hpp Tests/CoreTests.cpp Core/Engine.cpp Core/Personal.cpp Core/Engine.hpp Core/Personal.hpp
+build/tests: Tests/BridgeTests.hpp Core/Bridge.h Tests/PersonalTests.hpp Tests/CoreTests.cpp Core/Engine.cpp Core/Personal.cpp Core/Bridge.cpp Core/Engine.hpp Core/Personal.hpp
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) Core/Engine.cpp Core/Personal.cpp Tests/CoreTests.cpp -o $@
+	$(CXX) $(CXXFLAGS) Core/Engine.cpp Core/Personal.cpp Core/Bridge.cpp Tests/CoreTests.cpp -o $@
 test: build/tests
 	./build/tests
 	python3 Tests/privacy.py

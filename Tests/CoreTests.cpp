@@ -1,3 +1,4 @@
+#include "BridgeTests.hpp"
 #include "PersonalTests.hpp"
 #include "../Core/Engine.hpp"
 #include <cassert>
@@ -11,6 +12,7 @@ int main() {
     assert(rejected);
     Lexicon lex("Data");
     testPersonal(lex);
+    testBridge();
     const std::pair<std::string,std::string> examples[]={
         {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
         {"nihao","你好"},{"ni'hao","你好"},{"nh","你好"},{"nhsj","你好世界"},

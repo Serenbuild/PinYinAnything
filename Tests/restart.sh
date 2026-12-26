@@ -4,8 +4,7 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-xcrun clang++ -std=c++17 -fobjc-arc -O1 -Wall -Wextra -framework Foundation \
-  Tests/Restart.mm Core/Engine.cpp Core/Personal.cpp -o "$tmp/check"
+bash Tools/compile.sh "$tmp/check" Tests/Restart.swift
 ln -s "$root/Data" "$tmp/Data"
 (
   cd "$tmp"

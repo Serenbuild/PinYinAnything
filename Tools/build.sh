@@ -13,9 +13,7 @@ cp Mac/Info.plist "$app/Contents/"
 cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 xcrun swift Tools/Icon.swift "$res/PinTemplate.tiff"
-xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=13.0 \
-    -framework Carbon -framework Cocoa -framework InputMethodKit -framework QuartzCore \
-    Mac/Main.mm Core/Engine.cpp Core/Personal.cpp -o "$bin"
+bash Tools/compile.sh "$bin" Mac/Application.swift Mac/InputController.swift Mac/Panel.swift
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
 rm -f build/signed.plist
