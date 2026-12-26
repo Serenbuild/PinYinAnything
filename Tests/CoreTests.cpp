@@ -1,0 +1,77 @@
+#include "../Core/Engine.hpp"
+#include <cassert>
+#include <iostream>
+#include <random>
+#include <set>
+using namespace pya;
+int main() {
+    bool rejected=false;
+    try { Lexicon bogus("missing-directory"); } catch (const std::runtime_error&) { rejected=true; }
+    assert(rejected);
+    Lexicon lex("Data");
+    const std::pair<std::string,std::string> examples[]={
+        {"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
+        {"nihao","你好"},{"ni'hao","你好"},{"nh","你好"},{"nhsj","你好世界"},
+        {"zg","中国"},{"shurufa","输入法"},{"pysrf","拼音输入法"},{"zhongwen","中文"},
+        {"zhongguo","中国"},{"nvhai","女孩"},{"lvse","绿色"},{"yinhang","银行"},
+        {"xingwei","行为"},{"chongqing","重庆"},{"yinyue","音乐"},{"shuijiao","睡觉"},
+        {"beijing","北京"},{"woaini","我爱你"},{"shijie","世界"},{"zaijian","再见"},
+        {"woaibeijing","我爱北京"},{"woxianghuijia","我想回家"},{"woshizhongguoren","我是中国人"},
+        {"jintiantianqihenhao","今天天气很好"},{"nanjingshichangjiangdaqiao","南京市长江大桥"},
+        {"wozaiceshi","我在测试"},{"zhongwenpinyinshurufa","中文拼音输入法"}
+    };
+    int failures=0;
+    for(auto& item:examples) {
+        auto c=lex.lookup(item.first);
+        if(c.empty() || c.front()!=item.second) {
+            std::cerr<<"Fixture "<<item.first<<" failed: "<<(c.empty()?"none":c.front())<<"\n";
+            ++failures;
+        }
+        assert(std::set<std::string>(c.begin(),c.end()).size()==c.size());
+    }
+    if (failures) return 1;
+    for (auto bad:{"","'","1","n''i","ni'","ni!hao","n'i","zzz","NI","你"})
+        assert(lex.lookup(bad).empty());
+    assert(lex.lookup(std::string(65,'a')).empty());
+    Session s,t;
+    auto type=[&](const std::string& raw){ for(char c:raw) assert(s.key(c,lex).handled); };
+    type("nihao");
+    assert(t.raw().empty());
+    assert(s.key(' ',lex).commit=="你好" && s.raw().empty());
+    type("nihao");
+    assert(s.key(',',lex).commit=="你好，");
+    assert(s.key('?',lex).commit=="？");
+    type("pin");
+    auto next=s.choices().at(5);
+    type("=");
+    assert(s.offset()==5);
+    assert(s.key('1',lex).commit==next);
+    type("ni");
+    auto second=s.choices().at(1);
+    assert(s.key('2',lex).commit==second);
+    type("ni=-");
+    assert(s.offset()==0);
+    type("haox\b");
+    assert(s.raw()=="nihao");
+    assert(s.key('\r',lex).commit=="nihao");
+    type("zzzz");
+    assert(s.key(' ',lex).commit.empty() && s.raw()=="zzzz");
+    assert(s.key(27,lex).handled && s.raw().empty());
+    assert(!s.key(' ',lex).handled && !s.key('1',lex).handled && !s.key('A',lex).handled);
+    type("ni");
+    s.clear();
+    assert(s.choices().empty() && s.raw().empty() && !s.key(' ',lex).handled);
+    type(std::string(90,'q'));
+    assert(s.raw().size()==limit);
+    s.clear();
+    std::mt19937 rng(42);
+    std::string keys="abcdefghijklmnopqrstuvwxyz''=-1234567890 \r\b\033,.?";
+    for (int i=0;i<20000;++i) {
+        auto result=s.key(keys[rng()%keys.size()],lex);
+        assert(s.raw().size()<=limit);
+        assert(s.offset()%pageSize==0);
+        assert(!s.offset() || s.offset()<s.choices().size());
+        if(!result.commit.empty()) assert(s.raw().empty() && s.choices().empty());
+    }
+    std::cout<<std::size(examples)<<" top choices, session checks and 20000 seeded keystrokes passed\n";
+}

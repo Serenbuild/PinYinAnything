@@ -1,0 +1,45 @@
+#pragma once
+#include <cstddef>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace pya {
+using Choices = std::vector<std::string>;
+inline constexpr std::size_t limit = 64;
+inline constexpr std::size_t pageSize = 5;
+
+class Lexicon {
+    struct Entry {
+        std::string text;
+        int weight;
+        std::vector<std::size_t> cuts;
+    };
+    using Index = std::unordered_map<std::string, std::vector<Entry>>;
+    Index full_, initials_;
+    std::size_t longest_ = 0;
+    void read(const std::string& file, bool words);
+public:
+    explicit Lexicon(const std::string& dir);
+    Choices lookup(const std::string& raw) const;
+};
+
+struct Result {
+    bool handled;
+    std::string commit;
+};
+class Session {
+    std::string raw_;
+    Choices choices_;
+    std::size_t offset_ = 0;
+    void refresh(const Lexicon& lex);
+    Result finish(std::string text);
+public:
+    void clear();
+    const auto& raw() const { return raw_; }
+    const auto& choices() const { return choices_; }
+    std::size_t offset() const { return offset_; }
+    // Printable ASCII plus \b, \r and ESC. Call clear on focus changes.
+    Result key(char ch, const Lexicon& lex);
+};
+}

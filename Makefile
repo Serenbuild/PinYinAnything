@@ -1,0 +1,14 @@
+CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -O2
+.PHONY: test app dmg install
+build/tests: Tests/CoreTests.cpp Core/Engine.cpp Core/Engine.hpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) Core/Engine.cpp Tests/CoreTests.cpp -o $@
+test: build/tests
+	./build/tests
+	python3 Tests/privacy.py
+app: test
+	bash Tools/build.sh
+dmg: app
+	bash Tools/dmg.sh
+install: app
+	bash Tools/install.sh
