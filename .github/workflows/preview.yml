@@ -2,6 +2,9 @@ name: macOS offline preview
 on:
   push:
     branches: [dev, main]
+    paths-ignore:
+      - ROADMAP.md
+      - "docs/**"
   workflow_dispatch:
 permissions:
   contents: read
