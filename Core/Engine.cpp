@@ -27,6 +27,16 @@ bool namedSegment(const std::string& raw,std::size_t cursor) {
     auto start=raw.rfind('\'',cursor-1);
     return start!=std::string::npos && start+1<cursor && capital(raw[start+1]);
 }
+bool domainStem(const std::string& raw) {
+    // The period has to be committed before the suffix is known. Keep a
+    // small local exception list for hosts with valid Chinese readings.
+    static const std::unordered_set<std::string> stems={
+        "www","localhost","http","https","baidu","taobao","weixin","zhihu","sina",
+        "bilibili","douyin","aliyun","jd","sohu","tencent","dingtalk","xiaomi",
+        "huawei","meituan","alipay","weibo","qq","youku","tmall","toutiao","gitee"
+    };
+    return stems.count(raw);
+}
 void trim(Paths& list, std::size_t count) {
     std::stable_sort(list.begin(), list.end(), [](const Path& a, const Path& b) {
         return a.score > b.score;
@@ -286,7 +296,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             return {false,{}};
         }
         if (number && (c=='.' || c==':')) return {false,{}};
-        if (upper) {
+        if (upper || c=='/' || c=='~' || c=='_' || c=='@' || c=='`' || c=='-' || c=='#') {
             context_=Context::literal;
             return {false,{}};
         }
@@ -333,6 +343,13 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         const bool latin=!choices_.empty() && !choices_.front().empty()
             && static_cast<unsigned char>(choices_.front()[0])<128
             && choices_.front().find(' ')==std::string::npos;
+        // Only the actual built-in on the first page gets literal priority.
+        // Manual pins, prefix selection and Chinese-first 'ai' retain 1..5.
+        if (!offset_ && !choices_.empty() && cursor_==raw_.size() &&
+            (digit || c=='=' || c=='(' || c==')' || c=='\\') &&
+            lex.isTerm(raw_,choices_.front()) &&
+            !(personal && personal->isManual(raw_,choices_.front())))
+            return literal(c,true);
         if (c=='-' && offset_>=pageSize) {
             offset_-=pageSize;
             return {true,{}};
@@ -349,8 +366,8 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             // No such candidate. Do not discard a space or a version digit.
             return literal(c,digit);
         }
-        if ((c=='.' || c==':') && (choices_.empty() || suggested(offset_) || latin || raw_=="www" ||
-                                   raw_=="localhost" || raw_=="http" || raw_=="https"))
+        if ((c=='.' || c==':') && (choices_.empty() || suggested(offset_) || latin ||
+                                   domainStem(raw_)))
             return literal(c,true);
     }
     const char* punct=nullptr;

@@ -22,13 +22,20 @@ inline void testInput(const pya::Lexicon& lex) {
                   "github.com","nihoa.com","xqpingshen.org","app.swift","chatgpt.com",
                   "qwen3.8","user.name@example.com","github.com/org/test?a=1&b=2","https://example.org:8080/a?q=2",
                   "user@example.com","localhost:8080","Qwen3.8","zzzz ","zzzz!","nihao9",
-                  "zzzz4","nihao/","nihaoA","v0.4.0 "}) check(raw,raw);
+                  "zzzz4","nihao/","nihaoA","v0.4.0 ","api2","api1.test","llm3.2","gpu4","vscode2",
+                  "baidu.com","zhihu.com","weixin.qq.com","taobao.com/item?id=3",
+                  "/usr/local/bin/swift","~/Library/Application","_private.swift","--version",
+                  "snake_case","camelCase()","api(x)","api=2","@someone","git@github.com:repo",
+                  "https://nihao.com","git+ssh://example.org/test","src/main.swift"}) check(raw,raw);
     check(std::string(90,'q'),std::string(90,'q'));
     check("nihao.","你好。");
     check("nihao,shijie!","你好，世界！");
     check("nihao1","你好");
     check("weixiao2","😊");
     check("ai2","AI");
+    check("api2,nihao ","api2，你好");
+    check("baidu ","百度");
+    check("githubcangku.","GitHub 仓库。");
     check("api ","API");
     check("yongapidiaoyong ","用 API 调用");
     check("githubcangku ","GitHub 仓库");

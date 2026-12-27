@@ -29,6 +29,10 @@ class Lexicon {
     std::size_t longest_ = 0;
     void read(const std::string& file, bool words);
 public:
+    bool isTerm(const std::string& raw,const std::string& candidate) const {
+        auto it=terms_.find(raw);
+        return it!=terms_.end() && it->second==candidate;
+    }
     void setFuzzy(bool enabled) { fuzzy_=enabled; }
     explicit Lexicon(const std::string& dir);
     Choices lookup(const std::string& raw,const Personal* personal=nullptr,
