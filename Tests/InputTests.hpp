@@ -28,6 +28,27 @@ inline void testInput(const pya::Lexicon& lex) {
                   "snake_case","camelCase()","api(x)","api=2","@someone","git@github.com:repo",
                   "https://nihao.com","git+ssh://example.org/test","src/main.swift"}) check(raw,raw);
     check(std::string(90,'q'),std::string(90,'q'));
+    // Short terms must work through the actual keystroke and space path.
+    check("fugai ","覆盖");
+    check("changyong ","常用");
+    check("xuanci ","选词");
+    check("changyongci ","常用词");
+    check("huidi ","灰底");
+    check("lanzi ","蓝字");
+    check("kanbuqing ","看不清");
+    check("zhejuhua ","这句话");
+    check("mbf ","没办法");
+    check("sgpy ","搜狗拼音");
+    check("xcc ","选词窗");
+    check("cyc ","常用词");
+    check("kanbq ","看不清");
+    check("hangju ","行距");
+    check("pianyi ","便宜");
+    check("huankuan ","还款");
+    check("shiyong ","使用");
+    check("jiantou1","→");
+    check("jiantou5","箭头");
+    check("xian5","西安");
     check("nihao.","你好。");
     check("nihao,shijie!","你好，世界！");
     check("nihao1","你好");

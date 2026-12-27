@@ -36,6 +36,7 @@ for p,chars in dict(ni='你拟泥逆妮',ne='呢',hao='好号浩豪毫',wo='我�
     jian='见件间建键简',lei='类累雷',yao='要药摇',zhe='这着者',na='那拿哪',
     chong='重冲虫',chang='长常场厂唱',zhang='张章长涨',chou='抽愁臭筹',xi='西系洗细喜希习',ai='爱哎唉艾',dang='当党档',
     hen='很狠恨',di='地第低底弟',jin='进今金近仅尽紧',qian='前钱千签浅',
+    ci='次词此辞',chuang='窗床创闯',qiao='敲桥巧瞧',zi='字子自',
     wen='问文温闻稳',ge='个各哥歌格').items():
     for i,c in enumerate(chars): learn(c,p,90-i)
 # Lower the rank of traditional-only forms while keeping them selectable.

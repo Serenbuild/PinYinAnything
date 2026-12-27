@@ -1,7 +1,8 @@
 name: macOS offline preview
 on:
   push:
-    branches: [dev, main]
+    # Routine dev iterations use Tools/local-test.sh. Dispatch macOS checks for milestones.
+    branches: [main, 'preview/**']
     paths-ignore:
       - ROADMAP.md
       - "docs/**"

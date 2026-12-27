@@ -10,7 +10,7 @@ mkdir -p build
 rm -rf "$app"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
-cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
+cp Data/hanzi.tsv Data/words.tsv Data/everyday.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 for locale in en zh-Hans; do
   mkdir -p "$res/$locale.lproj"

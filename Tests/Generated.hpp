@@ -6,7 +6,7 @@
 // Synthetic coverage of bundled words only. These are not independent accuracy samples.
 inline void testGenerated(const pya::Lexicon& lex) {
     struct Score { int hits=0, total=0; } swaps, missing, extra, neighbor;
-    for (auto file:{"Data/words.tsv","Data/technical.tsv"}) {
+    for (auto file:{"Data/words.tsv","Data/technical.tsv","Data/everyday.tsv"}) {
         std::ifstream input(file);
         std::string key,word;
         int weight;

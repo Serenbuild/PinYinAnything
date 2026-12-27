@@ -29,7 +29,7 @@ for name in ['Core','Mac']:
 print('Sandbox allowlist and source checks passed')
 pairs=set()
 words=set()
-for name in ['hanzi','words','technical']:
+for name in ['hanzi','words','technical','everyday']:
     for line in Path('Data/'+name+'.tsv').read_text().splitlines():
         if line.startswith('#'): continue
         key, text, score=line.split('\t')

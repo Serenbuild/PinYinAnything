@@ -70,6 +70,7 @@ Lexicon::Lexicon(const std::string& dir) : context_(dir+"/context.tsv") {
     read(dir+"/hanzi.tsv",false);
     read(dir+"/words.tsv",true);
     read(dir+"/technical.tsv",true);
+    read(dir+"/everyday.tsv",true);
     std::ifstream extras(dir+"/extras.tsv");
     std::string row;
     while (std::getline(extras,row)) {
@@ -160,6 +161,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
     std::vector<Paths> paths(n+1);
     paths[0].push_back({0,{}});
     Paths direct;
+    Path phrase{-1,{}};
     for (std::size_t i=0; i<n; ++i) {
         auto& src=paths[i];
         if (src.empty()) continue;
@@ -209,6 +211,8 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 if (whole) {
                     // For "xian" prefer 先. An explicit apostrophe excludes 先.
                     direct.push_back({entry.weight+(entry.cuts.empty()?200:0),entry.text});
+                    if (!entry.cuts.empty() && entry.weight>phrase.score)
+                        phrase={entry.weight,entry.text};
                     continue;
                 }
                 if (++used>beam) break;
@@ -245,6 +249,14 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 pos=std::min(pos,result.size());
                 result.insert(result.begin()+pos++,value);
             }
+        }
+        // A valid short phrase can share a spelling with a single syllable
+        // (xi-an) or a symbol list. Keep one such word on the first page,
+        // without disturbing slots 1–4 or the subsequent personal ranking.
+        if (phrase.score>=0 && result.size()>pageSize) {
+            auto it=std::find(result.begin(),result.end(),phrase.text);
+            if (it!=result.end() && it>=result.begin()+pageSize)
+                std::rotate(result.begin()+pageSize-1,it,it+1);
         }
         if (personal) personal->rank(key,result);
         // Keep direct, shortcut and learned candidates stable. A composed

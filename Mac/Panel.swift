@@ -1,5 +1,36 @@
 import AppKit
 
+// Opaque colors keep text independent of the wallpaper and system accent.
+enum CandidateColors {
+    private static func rgb(_ hex: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255,
+                green: CGFloat((hex >> 8) & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+    private static func pair(_ light: Int, _ dark: Int) -> NSColor {
+        NSColor(name: nil) { appearance in
+            rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        }
+    }
+    static let paper = pair(0xFFFFFF, 0x201E22)
+    static let ink = pair(0x201D21, 0xFFFCFD)
+    static let hint = pair(0x524850, 0xD0C6CC)
+    static let selected = rgb(0xA70D40)
+    static let onSelected = rgb(0xFFFFFF)
+    static let marker = pair(0xA70D40, 0xFF95B1)
+}
+
+private final class CandidateSurface: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        CandidateColors.paper.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 extension NSPanel {
     convenience init(width: CGFloat, height: CGFloat) {
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
@@ -13,17 +44,12 @@ extension NSPanel {
         hidesOnDeactivate = false
         level = .popUpMenu
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
-        let box = NSVisualEffectView(frame: frame)
-        box.material = .popover
-        box.state = .active
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 12
-        box.layer?.masksToBounds = true
-        contentView = box
+        contentView = CandidateSurface(frame: frame)
     }
 
     func label(font: NSFont) -> NSTextField {
         let label = NSTextField(labelWithString: "")
+        label.textColor = CandidateColors.ink
         label.font = font
         label.maximumNumberOfLines = 1
         label.lineBreakMode = .byTruncatingMiddle
@@ -66,6 +92,7 @@ final class CandidateStrip: NSView {
         action = nil
         count = 0
         slots.removeAll()
+        needsDisplay = true
         for label in labels {
             label.stringValue = ""
             label.toolTip = nil
@@ -96,12 +123,12 @@ final class CandidateStrip: NSView {
             if count == 0 {
                 label.stringValue = customized ? "右键恢复候选，或继续拼写" : "继续拼写，或按回车输入原文"
                 label.font = .systemFont(ofSize: 14)
-                label.textColor = .secondaryLabelColor
+                label.textColor = CandidateColors.hint
             } else {
                 let marker = page.suggestions[i] ? "·" : " "
                 label.stringValue = "\(i + 1)\(marker) \(page.items[i])"
                 label.font = .systemFont(ofSize: 17, weight: i == 0 ? .semibold : .regular)
-                label.textColor = i == 0 ? .controlAccentColor : .labelColor
+                label.textColor = i == 0 ? CandidateColors.onSelected : CandidateColors.ink
             }
             widths.append(ceil(label.fittingSize.width) + 18)
         }
@@ -133,10 +160,16 @@ final class CandidateStrip: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if count > 0, let first = slots.first {
+            CandidateColors.selected.setFill()
+            NSBezierPath(roundedRect: first.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+        }
         guard let start = pressed?.index else { return }
-        let tint = NSColor.controlAccentColor
-        tint.withAlphaComponent(0.12).setFill()
-        NSBezierPath(roundedRect: slots[start].insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+        let tint = CandidateColors.marker
+        (start == 0 ? CandidateColors.onSelected : tint).setStroke()
+        let outline = NSBezierPath(roundedRect: slots[start].insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6)
+        outline.lineWidth = 1.5
+        outline.stroke()
         guard dragging, editable, let end = destination, start != end else { return }
         let slot = slots[end]
         let x = end < start ? slot.minX : slot.maxX - 2
@@ -233,7 +266,7 @@ final class CandidateWindow {
         if page.selectingPrefix && !page.items.isEmpty { hint += "   选前段" }
         if undoable { hint += "   右键撤销" }
         reading.stringValue = page.displayReading + hint
-        reading.textColor = .secondaryLabelColor
+        reading.textColor = CandidateColors.hint
         let lineWidth = strip.configure(page, maxWidth: bounds.width - 16, editable: editable,
                                         customized: customized, undoable: undoable, action: action)
         let width = min(bounds.width, max(290, lineWidth + 16, reading.fittingSize.width + 30))
