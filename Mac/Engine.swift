@@ -8,6 +8,7 @@ final class Engine {
         handle = pointer
     }
     deinit { pya_destroy(handle) }
+    var fuzzy = false { didSet { pya_set_fuzzy(handle, fuzzy) } }
     var count: Int { Int(pya_size(handle)) }
     var enabled: Bool {
         get { pya_enabled(handle) }
@@ -34,6 +35,7 @@ struct CandidatePage {
         return String(reading.prefix(cursor)) + "│" + String(reading.dropFirst(cursor))
     }
     let items: [String]
+    let suggestions: [Bool]
     let number: Int
     let pages: Int
     let atLimit: Bool
@@ -68,14 +70,16 @@ final class Composition {
         let width = Int(pya_page_size())
         let count = Int(pya_count(handle))
         var items = [String]()
+        var hints = [Bool]()
         for index in offset..<min(offset + width, count) {
             if let value = pya_candidate(handle, Int32(index)) {
                 items.append(String(cString: value))
+                hints.append(pya_suggested(handle, Int32(index)))
             }
         }
         return CandidatePage(reading: String(cString: raw), cursor: Int(pya_cursor(handle)),
                              selectingPrefix: Int(pya_selection_length(handle)) < strlen(raw),
-                             items: items,
+                             items: items, suggestions: hints,
                              number: 1 + offset / width, pages: (count + width - 1) / width,
                              atLimit: strlen(raw) >= Int(pya_limit()))
     }

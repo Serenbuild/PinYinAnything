@@ -56,7 +56,8 @@ final class CandidateWindow {
         let line = NSMutableAttributedString(string: "")
         for (index, word) in page.items.enumerated() {
             let prefix = index == 0 ? "" : "    "
-            let text = "\(prefix)\(index + 1)  \(word)"
+            let marker = page.suggestions[index] ? "·" : " "
+            let text = "\(prefix)\(index + 1)\(marker) \(word)"
             let font = NSFont.systemFont(ofSize: 17, weight: index == 0 ? .semibold : .regular)
             let color = index == 0 ? NSColor.controlAccentColor : NSColor.labelColor
             line.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))

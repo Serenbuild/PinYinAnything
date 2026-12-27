@@ -51,6 +51,19 @@ enum WordFile {
         } catch { return false }
     }
 
+    // One independent byte. Do not migrate or rewrite Personal.v1 when
+    // toggling pronunciation preferences, even if learning is disabled.
+    static func fuzzyFile(beside file: URL) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent("Fuzzy.v1")
+    }
+    static func fuzzy(beside file: URL) -> Bool {
+        let url = fuzzyFile(beside: file)
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              (attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600,
+              (attrs[.size] as? NSNumber)?.intValue == 1 else { return false }
+        return (try? Data(contentsOf: url)) == Data([1])
+    }
     static func selfTest(_ engine: Engine) -> Bool {
         guard let file = try? location(testing: true) else { return false }
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -78,7 +91,15 @@ final class PersonalStore {
     init(_ engine: Engine) {
         self.engine = engine
         file = try? WordFile.location()
+        if let file { engine.fuzzy = WordFile.fuzzy(beside: file) }
         guard let file, WordFile.load(file, into: engine) else { fail(); return }
+    }
+    func setFuzzy(_ on: Bool) -> Bool {
+        guard let file, WordFile.save(Data([on ? 1 : 0]), to: WordFile.fuzzyFile(beside: file)) else {
+            return false
+        }
+        engine.fuzzy = on
+        return true
     }
     private func fail() {
         failed = true

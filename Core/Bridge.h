@@ -15,6 +15,7 @@ PYAEngine* pya_create(const char* directory);
 void pya_destroy(PYAEngine*);
 bool pya_enabled(const PYAEngine*);
 void pya_enable(PYAEngine*, bool);
+void pya_set_fuzzy(PYAEngine*, bool);
 void pya_clear(PYAEngine*);
 int pya_size(const PYAEngine*);
 const char* pya_snapshot(PYAEngine*);
@@ -34,6 +35,7 @@ bool pya_learnable(const PYASession*);
 // Call only after the host accepted the commit. Negative caret means unknown.
 bool pya_confirm(PYASession*, PYAEngine*, int64_t caret, double time);
 int pya_count(const PYASession*);
+bool pya_suggested(const PYASession*, int index);
 int pya_offset(const PYASession*);
 int pya_page_size(void);
 int pya_limit(void);

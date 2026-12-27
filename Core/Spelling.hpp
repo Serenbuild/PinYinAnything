@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,9 +14,60 @@ class Spelling {
     struct Word {
         std::string key, text;
         int weight;
+        std::vector<unsigned char> ends;
     };
     static constexpr std::size_t maximum=32;
-    std::array<std::vector<Word>,maximum+1> lengths_;
+    std::vector<Word> words_;
+    std::array<std::vector<unsigned>,maximum+1> lengths_;
+    std::array<std::vector<unsigned>,26> initials_;
+
+    // Each bit marks a reachable input position after consuming a syllable.
+    // A syllable can consume either its first letter or its full spelling.
+    static bool mixed(std::string_view input,const Word& word,bool fuzzy) {
+        if (word.ends.size()>input.size() || (!fuzzy && word.key.size()<=input.size())) return false;
+        std::uint64_t positions=1;
+        std::size_t start=0;
+        for (auto end:word.ends) {
+            auto syllable=std::string_view(word.key).substr(start,end-start);
+            start=end;
+            std::uint64_t next=0;
+            for (std::size_t at=0;at<input.size();++at) {
+                if (!(positions & (1ULL<<at))) continue;
+                auto tail=input.substr(at);
+                if (tail.front()==syllable.front()) {
+                    if (!fuzzy) next|=1ULL<<(at+1);
+                    if (tail.substr(0,syllable.size())==syllable)
+                        next|=1ULL<<(at+syllable.size());
+                }
+                if (!fuzzy) continue;
+                auto a=syllable,b=tail;
+                const char c=a.front();
+                if (c=='n' || c=='l') {
+                    if (b.front()!='n' && b.front()!='l') continue;
+                    a.remove_prefix(1); b.remove_prefix(1);
+                } else if (c=='z' || c=='s' || c=='c') {
+                    if (b.front()!=c) continue;
+                    a.remove_prefix(1); b.remove_prefix(1);
+                    if (!a.empty() && a.front()=='h') a.remove_prefix(1);
+                    if (!b.empty() && b.front()=='h') b.remove_prefix(1);
+                }
+                bool nasal=a.size()>=2 && (a.substr(a.size()-2)=="an" ||
+                    a.substr(a.size()-2)=="en" || a.substr(a.size()-2)=="in");
+                if (a.size()>=3 && (a.substr(a.size()-3)=="ang" ||
+                    a.substr(a.size()-3)=="eng" || a.substr(a.size()-3)=="ing")) {
+                    a.remove_suffix(1);
+                    nasal=true;
+                }
+                if (b.substr(0,a.size())!=a) continue;
+                auto pos=input.size()-b.size()+a.size();
+                next|=1ULL<<pos;
+                if (nasal && pos<input.size() && input[pos]=='g') next|=1ULL<<(pos+1);
+            }
+            if (!next) return false;
+            positions=next;
+        }
+        return positions & (1ULL<<input.size());
+    }
 
     static bool neighbors(char a,char b) {
         // QWERTY stagger in quarter-key units. Accept horizontal and diagonal neighbors.
@@ -49,20 +101,42 @@ class Spelling {
 
     struct Match { int score; const Word* word; };
 public:
-    void add(const std::string& key,const std::string& text,int weight) {
-        if (key.size()<=maximum) lengths_[key.size()].push_back({key,text,weight});
+    void add(const std::string& key,const std::string& text,int weight,
+             const std::vector<std::size_t>& cuts) {
+        if (key.size()>maximum) return;
+        auto id=static_cast<unsigned>(words_.size());
+        words_.push_back({key,text,weight,{cuts.begin(),cuts.end()}});
+        words_.back().ends.push_back(static_cast<unsigned char>(key.size()));
+        lengths_[key.size()].push_back(id);
+        initials_[key.front()-'a'].push_back(id);
     }
 
-    std::vector<std::string> suggest(const std::string& input) const {
+    std::vector<std::string> suggest(const std::string& input,bool fuzzy,bool exact) const {
         const auto n=input.size();
         if (n<4 || n>maximum) return {};
         std::vector<Match> matches;
-        for (auto size=n-1;size<=std::min(n+1,maximum);++size) {
-            for (const auto& word:lengths_[size]) {
+        if (!exact) for (auto size=n-1;size<=std::min(n+1,maximum);++size) {
+            for (auto id:lengths_[size]) {
+                const auto& word=words_[id];
                 int quality=similarity(input,word.key);
                 if (quality) matches.push_back({quality*256+word.weight,&word});
             }
         }
+        auto search=[&](char initial) {
+            for (auto id:initials_[initial-'a']) {
+                const auto& word=words_[id];
+                if (word.key==input) continue;
+                int quality=0;
+                if (!exact && mixed(input,word,false)) quality=7;
+                else if (fuzzy && mixed(input,word,true)) quality=6;
+                else if (!exact && word.key.size()<=n+4 && word.key.compare(0,n,input)==0)
+                    quality=1;
+                if (quality) matches.push_back({quality*256+word.weight,&word});
+            }
+        };
+        search(input.front());
+        if (fuzzy && (input.front()=='n' || input.front()=='l'))
+            search(input.front()=='n'?'l':'n');
         std::stable_sort(matches.begin(),matches.end(),[](const Match& a,const Match& b) {
             return a.score>b.score;
         });

@@ -80,7 +80,7 @@ void Lexicon::read(const std::string& file, bool words) {
         if (first || (words != !cuts.empty())) throw std::runtime_error("Invalid boundary");
         longest_ = std::max(longest_,key.size());
         full_[key].push_back({text,weight,cuts});
-        if (words) spelling_.add(key,text,weight);
+        if (words) spelling_.add(key,text,weight,cuts);
         if (words) initials_[initials].push_back({text,weight,{}});
         ++rows;
     }
@@ -175,9 +175,9 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
         if (personal) personal->rank(key,result);
         // Keep direct, shortcut and learned candidates stable. A composed
         // sentence retains its first position when there is a plausible typo.
-        if (direct.empty() && extra==extras_.end() && !(personal && personal->find(key))) {
-            auto pos=std::min<std::size_t>(1,result.size());
-            for (const auto& word:spelling_.suggest(key)) {
+        if ((direct.empty() || fuzzy_) && extra==extras_.end() && !(personal && personal->find(key))) {
+            auto pos=std::min<std::size_t>(direct.empty()?1:2,result.size());
+            for (const auto& word:spelling_.suggest(key,fuzzy_,!direct.empty())) {
                 if (std::find(result.begin(),result.end(),word)!=result.end()) continue;
                 result.insert(result.begin()+pos++,word);
                 if (suggested) suggested->push_back(word);

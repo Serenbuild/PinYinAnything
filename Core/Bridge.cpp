@@ -22,6 +22,7 @@ PYAEngine* pya_create(const char* path) {
 void pya_destroy(PYAEngine* engine) { delete engine; }
 bool pya_enabled(const PYAEngine* e) { return e && e->personal.enabled(); }
 void pya_enable(PYAEngine* e, bool on) { if (e) e->personal.enable(on); }
+void pya_set_fuzzy(PYAEngine* e, bool on) { if (e) e->lex.setFuzzy(on); }
 void pya_clear(PYAEngine* e) {
     if (e) { e->personal.clear(); e->snapshot.clear(); }
 }
@@ -88,6 +89,7 @@ bool pya_confirm(PYASession* s,PYAEngine* e,int64_t caret,double time) {
     } catch (...) { pya_reset(s); return false; }
 }
 int pya_count(const PYASession* s) { return s?int(s->input.choices().size()):0; }
+bool pya_suggested(const PYASession* s,int index) { return s && index>=0 && s->input.suggested(index); }
 int pya_offset(const PYASession* s) { return s?int(s->input.offset()):0; }
 int pya_page_size() { return int(pya::pageSize); }
 int pya_limit() { return int(pya::limit); }

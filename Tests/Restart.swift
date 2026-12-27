@@ -17,6 +17,8 @@ struct RestartTest {
         guard WordFile.load(url, into: engine) else { exit(3) }
         switch CommandLine.arguments.last {
         case "learn":
+            precondition(!WordFile.fuzzy(beside: url))
+            precondition(WordFile.save(Data([1]), to: WordFile.fuzzyFile(beside: url)))
             precondition(engine.count == 0)
             for n in 0..<2 {
                 type("shijian")
@@ -29,11 +31,25 @@ struct RestartTest {
             let bytes = try Data(contentsOf: url)
             precondition(bytes == Data("PYA1 1\nshijian\t事件\t2\nEND 1\n".utf8))
         case "reload":
+            engine.fuzzy = WordFile.fuzzy(beside: url)
+            precondition(engine.fuzzy)
+            type("lanjin")
+            precondition(session.page?.items.contains("南京") == true)
+            session.reset()
+            engine.fuzzy = false
+            precondition(WordFile.save(Data([0]), to: WordFile.fuzzyFile(beside: url)))
             type("shijian")
             precondition(session.page?.items.first == "事件" && engine.count == 1)
             engine.clear()
             save()
         case "cleared":
+            precondition(!WordFile.fuzzy(beside: url))
+            type("nihoa")
+            precondition(session.page?.suggestions.first == true)
+            type(" ")
+            precondition(session.output == "你好" && !session.learnable)
+            type("xqpingshen ")
+            precondition(session.output == "需求评审" && !session.learnable)
             type("shijian")
             precondition(session.page?.items.first == "时间" && engine.count == 0)
             session.reset()

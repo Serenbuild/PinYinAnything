@@ -39,6 +39,8 @@ final class InputController: IMKInputController {
         let language = runtime.english ? "切换到中文 ⇧" : "切换到英文 ⇧"
         menu.addItem(withTitle: language, action: #selector(changeLanguage(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        let fuzzy = menu.addItem(withTitle: "模糊音", action: #selector(changeFuzzy(_:)), keyEquivalent: "")
+        fuzzy.state = runtime.engine.fuzzy ? .on : .off
         let failed = runtime.store.failed
         let item = menu.addItem(withTitle: failed ? "个人词库不可用" : "使用并学习个人词库",
                                 action: failed ? nil : #selector(changeLearning(_:)), keyEquivalent: "")
@@ -46,6 +48,12 @@ final class InputController: IMKInputController {
         let clear = failed ? "重置本地词库…" : "清空个人词库… (\(runtime.engine.count))"
         menu.addItem(withTitle: clear, action: #selector(erasePersonal(_:)), keyEquivalent: "")
         return menu
+    }
+
+    @objc private func changeFuzzy(_ sender: Any?) {
+        guard let runtime = Runtime.shared else { return }
+        if runtime.store.setFuzzy(!runtime.engine.fuzzy) { reset() }
+        else { NSSound.beep() }
     }
 
     @objc private func changeLearning(_ sender: Any?) {

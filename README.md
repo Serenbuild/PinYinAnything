@@ -1,6 +1,6 @@
 # PinYinAnything
 
-面向 macOS 的离线中文拼音输入法 · 0.4.0 开发预览
+面向 macOS 的离线中文拼音输入法 · 0.5.0 开发预览
 
 自研 C++17 拼音引擎，使用 Swift + AppKit 接入 Apple InputMethodKit。没有第三方输入引擎、在线服务或自动更新。支持 Mac 本地学习、Shift 切换中英文、开发与 AI 术语、表情和符号。目标平台为 macOS 13 及以上，优先验证 Apple Silicon。
 
@@ -50,6 +50,13 @@ Swift 负责输入事件、候选窗、模式切换与本地词库读写，通�
 
 以上均在中文模式使用。ai 首选为「爱」，第二项为 AI。想保留小写原文时按回车。
 
+## 拼写辅助
+
+- 拼错一个字母时，可以尝试空格或数字选词。支持换位、漏键、多键和 QWERTY 邻键。输入 `nihoa` 可选「你好」。回车始终提交原拼写，Esc 放弃。
+- 按音节混合首字母与全拼，例如 `xqpingshen` → 需求评审、`jiekouwd` → 接口文档。支持剩余最多四个字母的词尾补全。
+- 输入法菜单中的「模糊音」默认关闭。开启后可匹配 n/l、z/zh、c/ch、s/sh、an/ang、en/eng、in/ing。开关保存在个人词库旁的单字节文件 Fuzzy.v1。
+- 数字旁带 · 的辅助候选不写入个人词库。只对 4 到 32 个字母的内置词组拼写提供辅助，不处理手工隔音的输入。已有整句候选可能排在纠错词之前。
+
 ## 个人词库
 
 默认开启。点击系统输入法菜单中的「使用并学习个人词库」可以关闭。关闭会隐藏个人候选并暂停学习，重新打开后恢复。选择「清空个人词库」并确认会清除已学偏好和待确认的新词。菜单不展示具体词语。
@@ -68,7 +75,7 @@ Swift 负责输入事件、候选窗、模式切换与本地词库读写，通�
 
 ## 数据与限制
 
-Data/hanzi.tsv 由 Unicode 15.1 Unihan 的 kMandarin、kTGHZ2013、kHanyuPinlu 字段筛选、去声调和调整权重生成，保留 Unicode 许可。Data/words.tsv 是手工整理的起步词表。Data/technical.tsv 和 Data/extras.tsv 提供更多行业词、常用词及快捷候选。整句按词组和字频组合，暂不支持模糊音或智能纠错。不能保证长句首选准确。
+Data/hanzi.tsv 由 Unicode 15.1 Unihan 的 kMandarin、kTGHZ2013、kHanyuPinlu 字段筛选、去声调和调整权重生成，保留 Unicode 许可。Data/words.tsv 是手工整理的起步词表。Data/technical.tsv 和 Data/extras.tsv 提供更多行业词、常用词及快捷候选。整句按词组和字频组合，拼写辅助只覆盖内置词组。不能保证长句首选准确。
 
 本项目代码使用 Apache 2.0 许可证。数据许可见 [UNICODE-LICENSE.txt](Data/UNICODE-LICENSE.txt)。
 

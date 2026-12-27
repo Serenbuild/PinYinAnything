@@ -21,10 +21,12 @@ class Lexicon {
     using Index = std::unordered_map<std::string, std::vector<Entry>>;
     Index full_, initials_;
     Spelling spelling_;
+    bool fuzzy_=false;
     std::unordered_map<std::string,Choices> extras_;
     std::size_t longest_ = 0;
     void read(const std::string& file, bool words);
 public:
+    void setFuzzy(bool enabled) { fuzzy_=enabled; }
     explicit Lexicon(const std::string& dir);
     Choices lookup(const std::string& raw,const Personal* personal=nullptr,
                    Choices* suggested=nullptr) const;
