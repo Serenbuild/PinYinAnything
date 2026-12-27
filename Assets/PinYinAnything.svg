@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>PinYinAnything · 初声</title>
+  <defs>
+    <linearGradient id="rose" gradientUnits="userSpaceOnUse" x1="292" y1="64" x2="742" y2="950">
+      <stop stop-color="#F87BA5"/>
+      <stop offset=".25" stop-color="#E24974"/>
+      <stop offset=".56" stop-color="#CD2452"/>
+      <stop offset=".83" stop-color="#B21642"/>
+      <stop offset="1" stop-color="#921039"/>
+    </linearGradient>
+    <linearGradient id="glaze" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity=".44"/>
+      <stop offset=".15" stop-color="#FFFFFF" stop-opacity=".08"/>
+      <stop offset=".54" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#6C0826" stop-opacity=".16"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#rose)" d="M393 100 H631 C737 100 799 100 862 163 C924 225 924 288 924 393 V631 C924 737 924 799 862 861 C799 924 737 924 631 924 H393 C287 924 225 924 162 861 C100 799 100 737 100 631 V393 C100 287 100 225 162 163 C225 100 287 100 393 100Z"/>
+  <path fill="none" stroke="url(#glaze)" stroke-width="4" d="M393 102 H631 C737 102 798 102 861 164 C922 226 922 288 922 393 V631 C922 737 922 798 861 860 C798 922 737 922 631 922 H393 C287 922 226 922 163 860 C102 798 102 737 102 631 V393 C102 287 102 226 163 164 C226 102 287 102 393 102Z"/>
+  <g fill="#FFFAF4">
+    <rect x="396" y="273" width="244" height="68" rx="34"/>
+    <path fill-rule="evenodd" d="M614 433 C578 400 537 385 486 385 C377 385 293 470 293 582 C293 694 376 779 485 779 C539 779 583 758 614 726 V740 Q614 765 640 765 H678 Q704 765 704 739 V422 Q704 396 678 396 H640 Q614 396 614 422 Z M495 474 C558 474 604 521 604 582 C604 643 558 690 495 690 C433 690 387 643 387 582 C387 521 433 474 495 474 Z"/>
+  </g>
+</svg>

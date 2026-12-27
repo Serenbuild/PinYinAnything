@@ -12,7 +12,13 @@ mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
 cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
-xcrun swift Tools/Icon.swift "$res/PinTemplate.tiff"
+art=$(mktemp -d)
+trap 'rm -rf "$art"' EXIT
+xcrun swift Tools/Icon.swift "$art"
+iconutil -c icns "$art/PinYinAnything.iconset" -o "$res/PinYinAnything.icns"
+cp "$art/PinTemplate.tiff" "$res/"
+iconutil -c iconset "$res/PinYinAnything.icns" -o "$art/Check.iconset"
+xcrun swift Tests/Icons.swift "$app" "$art/Check.iconset"
 bash Tools/compile.sh "$bin" Mac/Application.swift Mac/InputController.swift Mac/Panel.swift Mac/DictionaryPanel.swift
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
