@@ -54,3 +54,15 @@ for row in Path('Data/context.tsv').read_text().splitlines():
     tokens=row.split('\t')
     if len(tokens)<2 or not all(re.fullmatch('[一-鿿]{1,6}', token) for token in tokens):
         raise SystemExit('Invalid local context example')
+
+# Setup is not part of the keyboard process. It may install and register the
+# payload, but must never monitor typing, use the network or touch the store.
+setup = load("Installer/Info.plist")
+assert setup["CFBundleIdentifier"] != p["CFBundleIdentifier"]
+assert p["CFBundleIconFile"] == setup["CFBundleIconFile"] == "PinYinAnything.icns"
+assert p["TISIconIsTemplate"] and p["TISIntendedLanguage"] == "zh-Hans"
+for path in Path('Installer').glob('*.swift'):
+    source=path.read_text()
+    if blocked.search(source) or re.search(r'NSEvent|CGEvent|Personal\.v1|AppLanguages\.v1|TISSelectInputSource|NSAppleScript|AuthorizationExecuteWithPrivileges',source):
+        raise SystemExit('Unexpected installer capability in '+str(path))
+print("Installer separation and icon declaration checks passed")

@@ -1,12 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash Tools/installer.sh
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-file="build/PinYinAnything-0.9.1-preview-$(uname -m).dmg"
-ditto build/PinYinAnything.app "$stage/PinYinAnything.app"
-cp Tools/Install.txt "$stage/01 先看这里 · 安装说明.txt"
-cp README.md "$stage/README.txt"
+version=$(plutil -extract CFBundleShortVersionString raw Mac/Info.plist)
+file="build/PinYinAnything-$version-preview-$(uname -m).dmg"
+installer="PinYinAnything 安装器.app"
+ditto "build/$installer" "$stage/$installer"
+codesign --verify --strict "$stage/$installer"
+ln -s /Applications "$stage/Applications"
 hdiutil create -ov -format UDZO -volname PinYinAnything -srcfolder "$stage" "$file"
 hdiutil verify "$file"
 shasum -a 256 "$file"

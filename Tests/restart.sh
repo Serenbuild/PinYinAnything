@@ -27,5 +27,12 @@ echo "Per-app language and six-process dictionary migration, backup and rollback
 # Only the disposable GitHub-hosted Mac gets an installation. Never touch a
 # developer's input sources when running the restart tests on a personal Mac.
 if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
-  bash Tools/install.sh
+  installer="build/PinYinAnything 安装器.app/Contents/MacOS/Setup"
+  "$installer" --install
+  destination="$HOME/Library/Input Methods/PinYinAnything.app"
+  codesign --verify --strict "$destination"
+  cmp build/PinYinAnything.app/Contents/MacOS/PinYinAnything "$destination/Contents/MacOS/PinYinAnything"
+  if "$installer" --install; then echo "Unexpected duplicate install"; exit 1; fi
+  codesign --verify --strict "$destination"
+  echo "Installer payload, registration and duplicate-install protection passed"
 fi
