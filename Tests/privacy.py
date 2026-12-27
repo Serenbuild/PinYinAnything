@@ -3,10 +3,14 @@ from pathlib import Path
 import plistlib, re, sys
 def load(path):
     return plistlib.loads(Path(path).read_bytes())
-for filename in ['Mac/Sandbox.entitlements', *sys.argv[1:]]:
-    if load(filename) != {'com.apple.security.app-sandbox': True}:
-        raise SystemExit('Unexpected entitlements')
 p=load('Mac/Info.plist')
+allowed = {
+    'com.apple.security.app-sandbox': True,
+    'com.apple.security.temporary-exception.mach-register.global-name': [p['InputMethodConnectionName']],
+}
+for filename in ['Mac/Sandbox.entitlements', *sys.argv[1:]]:
+    if load(filename) != allowed:
+        raise SystemExit('Unexpected entitlements')
 if p['InputMethodConnectionName'] != p['CFBundleIdentifier']+'_Connection':
     raise SystemExit('Unexpected IMK connection')
 blocked = re.compile(r'URLSession|NSURLConnection|NWConnection|CFNetwork|UIPasteboard|NSPasteboard|AVCapture|CGEventTap|'

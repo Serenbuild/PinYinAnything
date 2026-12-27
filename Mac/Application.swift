@@ -34,15 +34,14 @@ struct Application {
         let app = NSApplication.shared
         // Only the installer decides where to put the bundle. A runtime
         // path (including a relocated one) cannot establish install status.
-        let checkServer = CommandLine.arguments.dropFirst().elementsEqual(["--check-server"])
-        if !checkServer { Runtime.shared = Runtime(engine) }
+        Runtime.shared = Runtime(engine)
         let observer = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in Runtime.shared?.store.finish() }
         guard let name = bundle.infoDictionary?["InputMethodConnectionName"] as? String,
               let identifier = bundle.bundleIdentifier,
               let server = IMKServer(name: name, bundleIdentifier: identifier) else { exit(5) }
-        withExtendedLifetime(server) { if !checkServer { app.run() } }
+        withExtendedLifetime(server) { app.run() }
         NotificationCenter.default.removeObserver(observer)
         Runtime.shared?.store.finish()
     }

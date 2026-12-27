@@ -52,12 +52,6 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hoste
   relocated="$tmp/AppTranslocation/test/d/PinYinAnything.app"
   mkdir -p "$(dirname "$relocated")"
   ditto "$destination" "$relocated"
-  python3 - "$destination" "$relocated" <<'PY'
-from pathlib import Path
-import subprocess, sys
-for bundle in sys.argv[1:]:
-    binary = Path(bundle, "Contents/MacOS/PinYinAnything")
-    subprocess.run([str(binary), "--check-server"], check=True, timeout=15)
-print("Verified IMKServer startup at installed and simulated relocated paths")
-PY
+  xcrun clang Tests/CheckPort.c -o "$tmp/check-port"
+  python3 Tests/server.py "$tmp/check-port" "$destination" "$relocated"
 fi
