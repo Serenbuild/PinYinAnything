@@ -2,7 +2,7 @@ import AppKit
 
 // Created only when requested. No words or search history in the system menu.
 final class DictionaryPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
-                             NSTextFieldDelegate, NSWindowDelegate {
+                             NSSearchFieldDelegate, NSWindowDelegate {
     private let engine: Engine
     private let store: PersonalStore
     private let search = NSSearchField()

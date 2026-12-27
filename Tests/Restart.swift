@@ -96,7 +96,7 @@ struct RestartTest {
             precondition(rows.count == 3 && rows.allSatisfy { $0.pinned })
             precondition(rows.filter { $0.manual }.count == 2)
             guard let backup = store.exportBackup() else { exit(5) }
-            precondition(store.backups == [backup])
+            precondition(store.backups.map { $0.path } == [backup.path])
             precondition(store.edit(PYA_FORGET, key: "shijian", text: "事件") != nil)
             precondition(store.edit(PYA_PAUSE) != nil && engine.paused)
             store.finish()

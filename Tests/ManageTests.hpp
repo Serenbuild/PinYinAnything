@@ -2,6 +2,7 @@
 #include "../Core/Engine.hpp"
 #include <cassert>
 #include <iostream>
+#include <random>
 
 inline void testManage(const pya::Lexicon& lex) {
     using namespace pya;
@@ -72,4 +73,45 @@ inline void testManage(const pya::Lexicon& lex) {
     p.clear();
     assert(p.size()==0 && p.snapshot()=="PYA1 1\nEND 0\n");
     std::cout<<"Legacy, pins, removal, pause, shortcuts and capacity checks passed\n";
+}
+
+// Exercise canonical parsing under mutations and a fully protected, full store.
+inline void testDictionaryBounds() {
+    using namespace pya;
+    Personal p;
+    std::mt19937 rng(7731);
+    assert(p.add("xt","XTASTE"));
+    assert(p.add("model","本地推理 🚀"));
+    auto bytes=p.snapshot();
+    for(int i=0;i<15000;++i){
+        auto item=bytes;
+        auto n=rng()%item.size();
+        switch(rng()%4) {
+        case 0: item[n]=char(rng()%256); break;
+        case 1: item.insert(n,1,char(rng()%256)); break;
+        case 2: item.erase(n,1); break;
+        default:item.resize(n);break;
+        }
+        if(p.restore(item)) {
+            assert(p.snapshot()==item);
+            assert(p.restore(bytes));
+        } else assert(p.snapshot()==bytes);
+    }
+    Personal full;
+    Fragment f;
+    for (int i=0;i<4096;i++){
+        std::string key(36,'a');
+        for(int n=i,j=0;n;n/=26,++j)key[j]=char('a'+n%26);
+        for(int n=0;n<2;++n)full.confirm(key,"甲乙丙丁戊己",f,SIZE_MAX,n);
+        assert(full.pin(key,"甲乙丙丁戊己"));
+    }
+    for(int i=0;i<512;++i){
+        std::string key(64,'a');key[0]+=i%26;key[1]+=i/26;
+        assert(full.add(key,std::string(256,'y')));
+    }
+    assert(full.size()==4608);
+    for(int n=0;n<2;++n)assert(!full.confirm("xin","新",f,SIZE_MAX,n));
+    auto saved=full.snapshot();
+    assert(saved.size()<=Personal::byteLimit && p.restore(saved) && p.snapshot()==saved);
+    std::cout<<"15000 mutations; 4608 protected records; "<<saved.size()<<" bytes restored\n";
 }

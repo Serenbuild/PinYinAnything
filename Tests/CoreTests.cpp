@@ -18,6 +18,7 @@ int main() {
     Lexicon lex("Data");
     testPersonal(lex);
     testManage(lex);
+    testDictionaryBounds();
     testBridge();
     testInput(lex);
     testSpelling(lex);
