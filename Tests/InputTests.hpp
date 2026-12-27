@@ -29,6 +29,19 @@ inline void testInput(const pya::Lexicon& lex) {
                   "https://nihao.com","git+ssh://example.org/test","src/main.swift"}) check(raw,raw);
     check(std::string(90,'q'),std::string(90,'q'));
     // Short terms must work through the actual keystroke and space path.
+    check("hq ","唤起");
+    check("xqy ","详情页");
+    check("jxtj ","继续推进");
+    check("zdsb ","自动识别");
+    check("zdshibie ","自动识别");
+    check("xqdy ","需求调研");
+    check("shice ","实测");
+    check("yiban ","一般");
+    check("yiban2","一版");
+    check("zidonghuanhang ","自动换行");
+    check("hanggao ","行高");
+    check("diaoyonggongju ","调用工具");
+    check("shenjibaogao ","审计报告");
     check("fugai ","覆盖");
     check("changyong ","常用");
     check("xuanci ","选词");

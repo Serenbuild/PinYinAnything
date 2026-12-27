@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 // Opaque colors keep text independent of the wallpaper and system accent.
 enum CandidateColors {
@@ -12,9 +13,11 @@ enum CandidateColors {
             rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
         }
     }
-    static let paper = pair(0xFFFFFF, 0x201E22)
-    static let ink = pair(0x201D21, 0xFFFCFD)
+    static let paper = pair(0xFFFBFC, 0x211C20)
+    static let ink = pair(0x39252E, 0xFFFBFC)
     static let hint = pair(0x524850, 0xD0C6CC)
+    static let rule = pair(0xE8D4DD, 0x52444C)
+    static let hover = pair(0xFCE9F0, 0x48313D)
     static let selected = rgb(0xA70D40)
     static let onSelected = rgb(0xFFFFFF)
     static let marker = pair(0xA70D40, 0xFF95B1)
@@ -23,7 +26,15 @@ enum CandidateColors {
 private final class CandidateSurface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         CandidateColors.paper.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 15, yRadius: 15)
+        outline.fill()
+        CandidateColors.rule.setStroke()
+        outline.lineWidth = 1
+        outline.stroke()
+        if bounds.height > 50 {
+            CandidateColors.rule.setFill()
+            NSBezierPath(rect: NSRect(x: 15, y: 47, width: max(0, bounds.width - 30), height: 0.75)).fill()
+        }
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -59,14 +70,114 @@ extension NSPanel {
 }
 
 enum CandidateAction: Equatable {
+    case page(Int)
     case pick(Int)
     case edit(Int, Int)
     case undo
 }
 
+// Offset presentation layers only. Layout and hit testing are always current.
+@MainActor private enum Motion {
+    static func play(_ view: NSView, _ key: String, from: CGFloat, to: CGFloat,
+                     duration: Double = 0.115) {
+        guard let layer = view.layer else { return }
+        layer.removeAnimation(forKey: key)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let animation = CABasicAnimation(keyPath: key)
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = duration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(animation, forKey: key)
+    }
+}
+
+private final class CandidateCell: NSView {
+    private let text = NSTextField(labelWithString: "")
+    private var selected = false
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
+    var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        text.maximumNumberOfLines = 1
+        text.lineBreakMode = .byTruncatingMiddle
+        text.alignment = .center
+        addSubview(text)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func reset() {
+        layer?.removeAllAnimations()
+        layer?.zPosition = 0
+        hovering = false
+        pressed = false
+        isHidden = true
+        text.stringValue = ""
+        toolTip = nil
+    }
+    func set(_ value: String, at index: Int?, suggestion: Bool) -> CGFloat {
+        selected = index == 0
+        let line = NSMutableAttributedString(string: "")
+        if let index {
+            let number = String(index + 1) + (suggestion ? "·" : "") + "  "
+            line.append(NSAttributedString(string: number, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                .foregroundColor: selected ? CandidateColors.onSelected : CandidateColors.hint,
+                .baselineOffset: 1.0
+            ]))
+        }
+        line.append(NSAttributedString(string: value, attributes: [
+            .font: NSFont.systemFont(ofSize: index == nil ? 13 : 18, weight: selected ? .semibold : .regular),
+            .foregroundColor: selected ? CandidateColors.onSelected :
+                (index == nil ? CandidateColors.hint : CandidateColors.ink)
+        ]))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byTruncatingMiddle
+        line.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: line.length))
+        text.attributedStringValue = line
+        needsDisplay = true
+        isHidden = false
+        return ceil(text.fittingSize.width) + 24
+    }
+
+    func place(_ rect: NSRect) {
+        frame = rect
+        let height = ceil(text.fittingSize.height)
+        text.frame = NSRect(x: 6, y: floor((rect.height - height) / 2),
+                            width: max(0, rect.width - 12), height: height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 10, yRadius: 10)
+        if selected || hovering || pressed {
+            (selected ? CandidateColors.selected : CandidateColors.hover).setFill()
+            shape.fill()
+        }
+        if selected {
+            let rim = NSBezierPath(roundedRect: bounds.insetBy(dx: 2.75, dy: 1.75), xRadius: 9, yRadius: 9)
+            NSColor.white.withAlphaComponent(pressed ? 0.8 : 0.17).setStroke()
+            rim.lineWidth = 1
+            rim.stroke()
+        } else if pressed {
+            CandidateColors.marker.setStroke()
+            shape.lineWidth = 1.5
+            shape.stroke()
+        }
+    }
+}
+
 // Direct manipulation stays inside this view. No drag pasteboard or global mouse monitor.
 final class CandidateStrip: NSView {
-    private var labels: [NSTextField] = []
+    private var cells = [CandidateCell]()
+    private var hovered: Int?
+    private var tracking: NSTrackingArea?
+    private var gesture = PYAPageGesture()
+    private var pageNumber = 1
+    private var pages = 0
+    private var lastReading = ""
+    private var lastPage = 0
     private(set) var slots: [NSRect] = []
     private var editable = false
     private var customized = false
@@ -83,26 +194,77 @@ final class CandidateStrip: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         !isHidden && frame.contains(point) ? self : nil
     }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeAlways,
+                                 .mouseEnteredAndExited, .mouseMoved], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    private func hover(_ index: Int?) {
+        guard hovered != index else { return }
+        if let hovered { cells[hovered].hovering = false }
+        hovered = index
+        if let index {
+            cells[index].hovering = true
+            Motion.play(cells[index], "transform.translation.y", from: -1.5, to: 0)
+        }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        guard pressed == nil else { return }
+        hover(index(at: convert(event.locationInWindow, from: nil)))
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { hover(nil) }
 
-    func clear() {
+    func turn(_ direction: Int) {
+        guard pressed == nil, abs(direction) == 1, pageNumber + direction >= 1,
+              pageNumber + direction <= pages else { return }
+        action?(.page(direction))
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard pages > 1, pressed == nil else { return }
+        let x = event.scrollingDeltaX, y = event.scrollingDeltaY
+        let delta = abs(x) > abs(y) ? -x : -y
+        let direction = PYAScrollPage(&gesture, delta, event.timestamp,
+                                      event.hasPreciseScrollingDeltas ? 1 : 0,
+                                      event.phase.contains(.began) ? 1 : 0,
+                                      event.momentumPhase.isEmpty ? 0 : 1)
+        if direction != 0 { turn(Int(direction)) }
+    }
+    private func recycle() {
         revision &+= 1
         pressed = nil
         dragging = false
         destination = nil
+        hovered = nil
         action = nil
         count = 0
-        slots.removeAll()
+        slots.removeAll(keepingCapacity: true)
+        layer?.removeAllAnimations()
+        for cell in cells { cell.reset() }
         needsDisplay = true
-        for label in labels {
-            label.stringValue = ""
-            label.toolTip = nil
-            label.isHidden = true
-        }
+    }
+    func clear() {
+        recycle()
+        lastReading = ""
+        lastPage = 0
+        pages = 0
+        gesture = PYAPageGesture()
     }
 
     func configure(_ page: CandidatePage, maxWidth: CGFloat, editable: Bool, customized: Bool,
                    undoable: Bool, action: @escaping (CandidateAction) -> Void) -> CGFloat {
-        clear()
+        if !wantsLayer { wantsLayer = true }
+        let changedPage = page.reading == lastReading && page.number != lastPage
+        let direction: CGFloat = page.number > lastPage ? 1 : -1
+        if page.reading != lastReading { gesture = PYAPageGesture() }
+        recycle()
+        lastReading = page.reading
+        lastPage = page.number
+        pageNumber = page.number
+        pages = page.pages
         self.editable = editable
         self.customized = customized
         self.undoable = undoable
@@ -110,46 +272,38 @@ final class CandidateStrip: NSView {
         count = page.items.count
         var widths = [CGFloat]()
         for i in 0..<max(count, 1) {
-            if labels.count <= i {
-                let label = NSTextField(labelWithString: "")
-                label.maximumNumberOfLines = 1
-                label.lineBreakMode = .byTruncatingMiddle
-                label.alignment = .center
-                labels.append(label)
-                addSubview(label)
+            if cells.count <= i {
+                let cell = CandidateCell(frame: .zero)
+                cells.append(cell)
+                addSubview(cell)
             }
-            let label = labels[i]
-            label.isHidden = false
             if count == 0 {
-                label.stringValue = customized ? "右键恢复候选，或继续拼写" : "继续拼写，或按回车输入原文"
-                label.font = .systemFont(ofSize: 14)
-                label.textColor = CandidateColors.hint
+                let message = customized ? "右键恢复候选，或继续拼写" : "继续拼写，或按回车输入原文"
+                widths.append(cells[i].set(message, at: nil, suggestion: false))
             } else {
-                let marker = page.suggestions[i] ? "·" : " "
-                label.stringValue = "\(i + 1)\(marker) \(page.items[i])"
-                label.font = .systemFont(ofSize: 17, weight: i == 0 ? .semibold : .regular)
-                label.textColor = i == 0 ? CandidateColors.onSelected : CandidateColors.ink
+                widths.append(cells[i].set(page.items[i], at: i, suggestion: page.suggestions[i]))
             }
-            widths.append(ceil(label.fittingSize.width) + 18)
         }
-        // Distribute available space without letting one long phrase starve its neighbours.
+        // Cap outliers only after the shorter choices have their natural width.
         var remaining = maxWidth
         var available = widths.count
         for i in widths.indices.sorted(by: { widths[$0] < widths[$1] }) {
             let cap = floor(remaining / CGFloat(available))
-            if widths[i] > cap && count > 0 { labels[i].toolTip = page.items[i] }
+            if widths[i] > cap && count > 0 { cells[i].toolTip = page.items[i] }
             widths[i] = min(widths[i], cap)
             remaining -= widths[i]
             available -= 1
         }
         var x: CGFloat = 0
         for (i, width) in widths.enumerated() {
-            let slot = NSRect(x: x, y: 0, width: width, height: 34)
+            let slot = NSRect(x: x, y: 0, width: width, height: bounds.height)
             slots.append(slot)
-            labels[i].frame = slot.insetBy(dx: 4, dy: 5)
+            cells[i].place(slot)
             x += width
         }
-        needsDisplay = true
+        if changedPage {
+            Motion.play(self, "transform.translation.x", from: direction * 5, to: 0, duration: 0.095)
+        }
         return x
     }
 
@@ -158,40 +312,44 @@ final class CandidateStrip: NSView {
         return slots.firstIndex { $0.contains(point) }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        if count > 0, let first = slots.first {
-            CandidateColors.selected.setFill()
-            NSBezierPath(roundedRect: first.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+    // Original hit regions remain fixed while neighbours make room.
+    private func previewMove(_ start: Int, to end: Int?, pointer: CGFloat) {
+        let changed = end != destination
+        destination = end
+        let target = end ?? start
+        let width = slots[start].width
+        for i in slots.indices {
+            let cell = cells[i]
+            var x = slots[i].minX
+            if i == start {
+                cell.layer?.zPosition = 1
+                x = min(max(0, pointer - width / 2), max(0, bounds.width - width))
+            } else if start < i && i <= target { x -= width }
+            else if target <= i && i < start { x += width }
+            let offset = cell.frame.minX - x
+            guard offset != 0 else { continue }
+            cell.setFrameOrigin(NSPoint(x: x, y: 0))
+            if changed && i != start {
+                Motion.play(cell, "transform.translation.x", from: offset, to: 0)
+            }
         }
-        guard let start = pressed?.index else { return }
-        let tint = CandidateColors.marker
-        (start == 0 ? CandidateColors.onSelected : tint).setStroke()
-        let outline = NSBezierPath(roundedRect: slots[start].insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6)
-        outline.lineWidth = 1.5
-        outline.stroke()
-        guard dragging, editable, let end = destination, start != end else { return }
-        let slot = slots[end]
-        let x = end < start ? slot.minX : slot.maxX - 2
-        tint.setFill()
-        NSBezierPath(roundedRect: NSRect(x: x, y: 4, width: 2, height: 26), xRadius: 1, yRadius: 1).fill()
     }
-
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let point = convert(event.locationInWindow, from: nil)
-        guard let index = index(at: point) else { return }
-        pressed = (index, point)
+        guard let i = index(at: point) else { return }
+        hover(nil)
+        pressed = (i, point)
         dragging = false
         destination = nil
-        needsDisplay = true
+        cells[i].pressed = true
+        Motion.play(cells[i], "transform.scale", from: 0.96, to: 1, duration: 0.08)
     }
     override func mouseDragged(with event: NSEvent) {
         guard let start = pressed else { return }
         let point = convert(event.locationInWindow, from: nil)
         if hypot(point.x - start.point.x, point.y - start.point.y) >= 4 { dragging = true }
-        destination = index(at: point)
-        needsDisplay = true
+        if dragging && editable { previewMove(start.index, to: index(at: point), pointer: point.x) }
     }
     override func mouseUp(with event: NSEvent) {
         guard let start = pressed else { return }
@@ -199,7 +357,12 @@ final class CandidateStrip: NSView {
         pressed = nil
         dragging = false
         destination = nil
-        needsDisplay = true
+        cells[start.index].pressed = false
+        for i in slots.indices {
+            cells[i].layer?.zPosition = 0
+            cells[i].layer?.removeAllAnimations()
+            cells[i].setFrameOrigin(slots[i].origin)
+        }
         guard let end = index(at: convert(event.locationInWindow, from: nil)) else { return }
         if moved {
             if editable && start.index != end { action?(.edit(start.index, end)) }
@@ -238,51 +401,120 @@ final class CandidateStrip: NSView {
     }
 }
 
-final class CandidateWindow {
-    private let panel = NSPanel(width: 330, height: 72)
-    private lazy var reading = panel.label(font: .monospacedSystemFont(ofSize: 13, weight: .medium))
-    private let strip = CandidateStrip(frame: .zero)
+private final class PageButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
 
-    init() {
+final class CandidateWindow: NSObject {
+    private let panel = NSPanel(width: 328, height: 82)
+    private let strip = CandidateStrip(frame: NSRect(x: 7, y: 7, width: 314, height: 38))
+    private lazy var reading = panel.label(font: .systemFont(ofSize: 14, weight: .medium))
+    private lazy var status = panel.label(font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium))
+    private let previous = PageButton(frame: .zero)
+    private let next = PageButton(frame: .zero)
+    private var anchor: NSRect?
+    private var shown = false
+
+    override init() {
+        super.init()
         panel.ignoresMouseEvents = false
+        panel.acceptsMouseMovedEvents = true
         panel.becomesKeyOnlyIfNeeded = true
+        panel.animationBehavior = .none
         panel.contentView?.addSubview(strip)
+        let mark = panel.label(font: .systemFont(ofSize: 17, weight: .bold))
+        mark.stringValue = "ā"
+        mark.frame = NSRect(x: 15, y: 51, width: 17, height: 24)
+        mark.textColor = CandidateColors.marker
+        status.alignment = .right
+        status.textColor = CandidateColors.hint
+        reading.lineBreakMode = .byTruncatingHead
+        for button in [previous, next] {
+            let back = button === previous
+            let label = back ? "上一页（−）" : "下一页（=）"
+            button.isBordered = false
+            button.title = ""
+            button.imagePosition = .imageOnly
+            button.image = NSImage(systemSymbolName: back ? "chevron.left" : "chevron.right",
+                                   accessibilityDescription: label)?.withSymbolConfiguration(
+                                       .init(pointSize: 11, weight: .semibold))
+            button.contentTintColor = CandidateColors.hint
+            button.refusesFirstResponder = true
+            button.toolTip = label
+            button.target = self
+            button.action = #selector(turn(_:))
+            panel.contentView?.addSubview(button)
+        }
     }
+    @objc private func turn(_ sender: NSButton) { strip.turn(sender === previous ? -1 : 1) }
 
     func hide() {
+        guard shown else { return }
         panel.orderOut(nil)
+        shown = false
+        anchor = nil
         reading.stringValue = ""
+        status.stringValue = ""
         strip.clear()
     }
 
     func show(_ page: CandidatePage, caret: NSRect, editable: Bool, customized: Bool, undoable: Bool,
               action: @escaping (CandidateAction) -> Void) {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(caret.origin) })
+        let valid = caret != .zero && caret.minX.isFinite && caret.minY.isFinite && caret.height.isFinite
+        if valid {
+            if let last = anchor, abs(last.minX - caret.minX) < 2, abs(last.minY - caret.minY) < 2,
+               abs(last.height - caret.height) < 2 {
+                // Ignore fractional cursor movement caused by text layout.
+            } else { anchor = caret }
+        }
+        guard let screen = anchor.flatMap({ point in NSScreen.screens.first { $0.frame.contains(point.origin) } })
                 ?? NSScreen.main else { hide(); return }
-        let bounds = screen.visibleFrame.insetBy(dx: 8, dy: 8)
-        var hint = ""
-        if page.atLimit { hint = "   已达上限" }
-        else if page.pages > 1 { hint = "   \(page.number) / \(page.pages)   −  =" }
-        if page.selectingPrefix && !page.items.isEmpty { hint += "   选前段" }
-        if undoable { hint += "   右键撤销" }
-        reading.stringValue = page.displayReading + hint
-        reading.textColor = CandidateColors.hint
-        let lineWidth = strip.configure(page, maxWidth: bounds.width - 16, editable: editable,
-                                        customized: customized, undoable: undoable, action: action)
-        let width = min(bounds.width, max(290, lineWidth + 16, reading.fittingSize.width + 30))
-        let height: CGFloat = 72
-        reading.frame = NSRect(x: 15, y: 42, width: width - 30, height: 20)
-        strip.frame = NSRect(x: 8, y: 5, width: width - 16, height: 34)
-        var x = caret.minX
-        var y = caret.minY - height - 6
-        if caret == .zero || !x.isFinite || !y.isFinite {
-            x = bounds.midX - width / 2
-            y = bounds.minY + 64
-        } else if y < bounds.minY { y = caret.maxY + 6 }
-        let originX = max(bounds.minX, min(x, bounds.maxX - width))
-        let originY = max(bounds.minY, min(y, bounds.maxY - height))
-        panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
-        panel.orderFrontRegardless()
+        let safe = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+        let limit = min(648, safe.width)
+        let width = strip.configure(page, maxWidth: max(0, limit - 14), editable: editable,
+                                    customized: customized, undoable: undoable, action: action)
+        var hints = [String]()
+        if page.atLimit { hints.append("已达上限") }
+        if page.selectingPrefix && !page.items.isEmpty { hints.append("选前段") }
+        if undoable { hints.append("右键撤销") }
+        let paged = page.pages > 1
+        if paged { hints.append("\(page.number) / \(page.pages)") }
+        status.stringValue = hints.joined(separator: "   ")
+        let controls: CGFloat = paged ? 58 : 15
+        let statusWidth = ceil(status.fittingSize.width) + 3
+        let line = NSMutableAttributedString(string: page.displayReading, attributes: [
+            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
+            .foregroundColor: CandidateColors.ink
+        ])
+        if page.cursor < page.reading.utf8.count {
+            line.addAttribute(.foregroundColor, value: CandidateColors.marker,
+                              range: NSRange(location: page.cursor, length: 1))
+        } else {
+            line.append(NSAttributedString(string: "│", attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                .foregroundColor: CandidateColors.marker
+            ]))
+        }
+        reading.attributedStringValue = line
+        let header = ceil(reading.fittingSize.width) + statusWidth + controls + 48
+        let desired = min(limit, max(312, width + 14, header))
+        func rect(_ r: NSRect) -> PYACandidateRect {
+            PYACandidateRect(x: r.minX, y: r.minY, width: r.width, height: r.height)
+        }
+        let fit = PYAPlaceCandidates(rect(safe), rect(anchor ?? .zero), desired,
+                                     shown ? panel.frame.width : 0, screen.backingScaleFactor)
+        let frame = NSRect(x: fit.x, y: fit.y, width: fit.width, height: fit.height)
+        previous.isHidden = !paged
+        next.isHidden = !paged
+        previous.isEnabled = page.number > 1
+        next.isEnabled = page.number < page.pages
+        previous.frame = NSRect(x: frame.width - 53, y: 49, width: 23, height: 27)
+        next.frame = previous.frame.offsetBy(dx: 23, dy: 0)
+        status.frame = NSRect(x: frame.width - controls - statusWidth, y: 54, width: statusWidth, height: 17)
+        reading.frame = NSRect(x: 36, y: 51, width: max(0, status.frame.minX - 44), height: 22)
+        strip.frame.size.width = max(0, frame.width - 14)
+        if frame != panel.frame { panel.setFrame(frame, display: false) }
+        if !shown { panel.orderFrontRegardless(); shown = true }
     }
 }
 

@@ -53,6 +53,18 @@ func testStrip(_ page: CandidatePage) {
                              suggestions: Array(repeating: false, count: 5), number: 1, pages: 1, atLimit: false)
     configure(long)
     precondition(row.slots.count == 5 && row.slots.allSatisfy { $0.width > 0 && $0.maxX <= 330 })
+    let paged = CandidatePage(reading: "shi", cursor: 3, selectingPrefix: false,
+                              items: page.items, suggestions: page.suggestions, number: 2, pages: 3, atLimit: false)
+    configure(paged)
+    let cellCount = row.subviews.count
+    row.turn(-1)
+    row.turn(1)
+    precondition(actions.suffix(2) == [.page(-1), .page(1)])
+    configure(long)
+    row.turn(1)
+    row.turn(-1)
+    precondition(actions.count == 7 && cellCount == row.subviews.count)
     row.clear()
+    precondition(row.slots.isEmpty && row.subviews.allSatisfy { $0.isHidden })
     print("AppKit candidate hit testing, click, drag, cancellation, context actions and stale menu checks passed")
 }

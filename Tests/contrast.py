@@ -20,3 +20,7 @@ for mode in (0, 1):
         print(('light','dark')[mode],text,round(ratio,2))
         if ratio < 7: raise SystemExit('Low candidate contrast')
 assert '.controlAccentColor' not in source
+for mode in (0, 1):
+    for text in ('ink','hint'):
+        a,b=sorted((color(text,mode),color('hover',mode)))
+        if (b+.05)/(a+.05)<4.5: raise SystemExit('Low hover contrast')

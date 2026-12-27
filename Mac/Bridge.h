@@ -1,5 +1,6 @@
 #pragma once
 #include "../Core/Bridge.h"
+#include "CandidateLayout.h"
 #import <Cocoa/Cocoa.h>
 #include <fcntl.h>
 

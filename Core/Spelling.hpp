@@ -20,6 +20,12 @@ class Spelling {
     std::vector<Word> words_;
     std::array<std::vector<unsigned>,maximum+1> lengths_;
     std::array<std::vector<unsigned>,26> initials_;
+    // One edit of a 5+ letter query cannot change both two-letter ends.
+    // Buckets store insertion ids so equal-score suggestions keep their order.
+    std::array<std::vector<unsigned>,26*26> front_, back_;
+    static unsigned pairIndex(std::string_view pair) {
+        return unsigned(pair[0]-'a')*26+unsigned(pair[1]-'a');
+    }
 
     // Each bit marks a reachable input position after consuming a syllable.
     // A syllable can consume either its first letter or its full spelling.
@@ -31,8 +37,10 @@ class Spelling {
             auto syllable=std::string_view(word.key).substr(start,end-start);
             start=end;
             std::uint64_t next=0;
-            for (std::size_t at=0;at<input.size();++at) {
-                if (!(positions & (1ULL<<at))) continue;
+            while (positions) {
+                auto at=static_cast<std::size_t>(__builtin_ctzll(positions));
+                positions&=positions-1;
+                if (at==input.size()) break;
                 auto tail=input.substr(at);
                 if (tail.front()==syllable.front()) {
                     if (!fuzzy) next|=1ULL<<(at+1);
@@ -107,25 +115,48 @@ public:
         auto id=static_cast<unsigned>(words_.size());
         words_.push_back({key,text,weight,{cuts.begin(),cuts.end()}});
         words_.back().ends.push_back(static_cast<unsigned char>(key.size()));
-        lengths_[key.size()].push_back(id);
+        if (key.size()>=3 && key.size()<=5) lengths_[key.size()].push_back(id);
         initials_[key.front()-'a'].push_back(id);
+        if (key.size()>=4) {
+            front_[pairIndex(key)].push_back(id);
+            back_[pairIndex(std::string_view(key).substr(key.size()-2))].push_back(id);
+        }
     }
 
     std::vector<std::string> suggest(const std::string& input,bool fuzzy,bool exact) const {
         const auto n=input.size();
-        if (n<4 || n>maximum) return {};
+        if (n<4 || n>maximum || input.find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos) return {};
         std::vector<Match> matches;
-        if (!exact) for (auto size=n-1;size<=std::min(n+1,maximum);++size) {
-            for (auto id:lengths_[size]) {
-                const auto& word=words_[id];
-                int quality=similarity(input,word.key);
-                if (quality) matches.push_back({quality*256+word.weight,&word});
+        auto check=[&](unsigned id) {
+            const auto& word=words_[id];
+            if (word.key.size()+1<n || word.key.size()>n+1) return;
+            int quality=similarity(input,word.key);
+            if (quality) matches.push_back({quality*256+word.weight,&word});
+        };
+        if (!exact && n==4) {
+            // A transposition in the middle of a four-letter word can hit both ends.
+            for (auto size=n-1;size<=n+1;++size)
+                for (auto id:lengths_[size]) check(id);
+        } else if (!exact) {
+            const auto& a=front_[pairIndex(input)];
+            const auto& b=back_[pairIndex(std::string_view(input).substr(n-2))];
+            std::size_t i=0,j=0;
+            while (i<a.size() || j<b.size()) {
+                auto id=(j==b.size() || (i<a.size() && a[i]<b[j])) ? a[i] : b[j];
+                if (i<a.size() && a[i]==id) ++i;
+                if (j<b.size() && b[j]==id) ++j;
+                check(id);
             }
+            // Previously the scan visited shorter keys before longer ones.
+            std::stable_sort(matches.begin(),matches.end(),[](const Match& a,const Match& b) {
+                return a.word->key.size()<b.word->key.size();
+            });
         }
         auto search=[&](char initial) {
             for (auto id:initials_[initial-'a']) {
                 const auto& word=words_[id];
                 if (word.key==input) continue;
+                if (!fuzzy && input[1]!=word.key[1] && input[1]!=word.key[word.ends[0]]) continue;
                 int quality=0;
                 if (!exact && mixed(input,word,false)) quality=7;
                 else if (fuzzy && mixed(input,word,true)) quality=6;

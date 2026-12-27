@@ -236,6 +236,12 @@ final class InputController: IMKInputController {
         }
         composition.cancelShift()
         switch action {
+        case .page(let direction):
+            let key = direction < 0 ? UInt8(PYA_KEY_PAGE_UP) : UInt8(PYA_KEY_PAGE_DOWN)
+            guard composition.press(key, engine: runtime.engine) else { return }
+            lastCandidateEdit = nil
+            presentCandidates(runtime, sender)
+            return
         case .pick(let index):
             guard composition.pick(index, engine: runtime.engine) else { reset(); return }
             lastCandidateEdit = nil
