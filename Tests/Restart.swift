@@ -2,10 +2,11 @@ import Foundation
 
 @main
 struct RestartTest {
-    static func main() throws {
+    @MainActor static func main() throws {
         umask(0o077)
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let url = directory.appendingPathComponent("fixture.v1")
+        let candidateTest = CommandLine.arguments.last?.hasPrefix("candidate") == true
+        let url = directory.appendingPathComponent(candidateTest ? "candidates.v1" : "fixture.v1")
         guard let engine = Engine(dictionary: "Data") else { exit(1) }
         let session = Composition()
         func type(_ keys: String) {
@@ -20,6 +21,39 @@ struct RestartTest {
         let terminal = AppLanguages.key("example.Terminal")!
         let chat = AppLanguages.key("example.Chat")!
         switch CommandLine.arguments.last {
+        case "candidates":
+            let store = PersonalStore(engine, fixture: url)
+            type("shijian")
+            testStrip(session.page!)
+            let original = session.page!.items
+            precondition(original[0] == "时间" && original[1] == "事件")
+            let move = store.editCandidates(session, from: 1, to: 0)!
+            precondition(session.refresh(engine) && session.page!.items.first == "事件")
+            precondition(WordRow.list(move.after).isEmpty && engine.count == 0)
+            let hide = store.editCandidates(session, from: 1, to: Int(PYA_HIDE))!
+            precondition(session.refresh(engine) && !session.page!.items.contains("时间"))
+            precondition(store.replace(DictionaryChange(before: hide.after, after: hide.before)))
+            precondition(session.refresh(engine) && session.page!.items[1] == "时间")
+            precondition(store.editCandidates(session, from: 1, to: Int(PYA_HIDE)) != nil)
+            precondition(session.refresh(engine) && session.page!.items.first == "事件")
+            precondition(session.output == nil && session.page!.reading == "shijian")
+            store.finish()
+        case "candidate-reload":
+            let store = PersonalStore(engine, fixture: url)
+            type("shijian")
+            precondition(session.customized(engine) && session.page!.items.first == "事件")
+            precondition(!session.page!.items.contains("时间") && engine.count == 0)
+            let old = engine.snapshot()
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            precondition(store.editCandidates(session, from: 0, to: Int(PYA_HIDE)) == nil)
+            precondition(old == engine.snapshot() && session.page!.items.first == "事件")
+            try FileManager.default.removeItem(at: url)
+            precondition(store.editCandidates(session, from: 0, to: Int(PYA_RESET_ORDER)) != nil)
+            precondition(session.refresh(engine) && !session.customized(engine))
+            precondition(session.pick(0, engine: engine) && session.output == "时间" && session.learnable)
+            store.finish()
+            print("Candidate persistence, undo, disk rollback, restore and selection passed")
         case "learn":
             precondition(!languages.hasRules && !languages.failed)
             precondition(languages.mode(for: chat) == nil && languages.mode(for: nil) == nil)

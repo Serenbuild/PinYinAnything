@@ -4,10 +4,13 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-bash Tools/compile.sh "$tmp/check" Tests/Restart.swift
+bash Tools/compile.sh "$tmp/check" Mac/Panel.swift Tests/CandidateWindowTests.swift Tests/Restart.swift
 ln -s "$root/Data" "$tmp/Data"
 (
   cd "$tmp"
+  ./check candidates
+  test "$(stat -f %Lp candidates.v1)" = 600
+  ./check candidate-reload
   ./check learn
   test "$(stat -f %Lp fixture.v1)" = 600
   test "$(stat -f %Lp AppLanguages.v1)" = 600

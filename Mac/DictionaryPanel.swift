@@ -241,7 +241,7 @@ final class DictionaryPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate
         }
         let old = WordRow.list(change.before).count
         let new = WordRow.list(change.after).count
-        guard confirm("替换个人词库？", "当前 \(old) 条将替换为备份中的 \(new) 条。保留本机学习开关。", "替换") else { return }
+        guard confirm("替换个人词库？", "当前 \(old) 条将替换为备份中的 \(new) 条。候选排序和隐藏设置也会替换。保留本机学习开关。", "替换") else { return }
         guard store.replace(change) else {
             reload("词库已变化或无法写入，未替换。")
             return

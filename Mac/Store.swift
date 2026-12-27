@@ -12,6 +12,7 @@ struct WordRow {
     static func list(_ snapshot: Data) -> [WordRow] {
         let lines = String(decoding: snapshot, as: UTF8.self).split(separator: "\n")
         return lines.dropFirst().dropLast().compactMap { line in
+            guard !line.hasPrefix("@") else { return nil }
             let f = line.split(separator: "\t")
             guard f.count == 3 || f.count == 4 else { return nil }
             return WordRow(key: String(f[0]), text: String(f[1]), manual: f[2] == "0",
@@ -25,7 +26,7 @@ struct DictionaryChange {
     let after: Data
 }
 
-/// The only file adapter. Read both PYA1 and PYA2 at the original private path.
+/// The only file adapter. Read PYA1, PYA2 and PYA3 at the original private path.
 enum WordFile {
     static func location(testing: Bool = false) throws -> URL {
         let fs = FileManager.default
@@ -218,6 +219,12 @@ final class PersonalStore {
     func edit(_ action: Int32, key: String = "", text: String = "") -> DictionaryChange? {
         guard available, let before = engine.snapshot(),
               engine.stage(action, key: key, text: text), let after = commitStaged() else { return nil }
+        return DictionaryChange(before: before, after: after)
+    }
+    func editCandidates(_ composition: Composition, from: Int, to: Int) -> DictionaryChange? {
+        guard available, let before = engine.snapshot(),
+              composition.stageMove(from, to: to, engine: engine),
+              let after = commitStaged() else { return nil }
         return DictionaryChange(before: before, after: after)
     }
     private func commitStaged() -> Data? {

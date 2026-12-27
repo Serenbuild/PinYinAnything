@@ -6,6 +6,7 @@ final class InputController: IMKInputController {
     private let composition = Composition()
     private var candidates: CandidateWindow?
     private var badge: ModeBadge?
+    private var lastCandidateEdit: DictionaryChange?
     // Keep temporary Shift changes on this controller, never in a host history.
     private var localEnglish: Bool?
     private var menuKey: Data?
@@ -15,6 +16,7 @@ final class InputController: IMKInputController {
     }
 
     private func reset() {
+        lastCandidateEdit = nil
         composition.reset()
         candidates?.hide()
         badge?.hide()
@@ -151,7 +153,7 @@ final class InputController: IMKInputController {
         reset()
         let alert = NSAlert()
         alert.messageText = "清空这台 Mac 上的个人词库？"
-        alert.informativeText = "已学词语、自定义短语和置顶偏好将被删除，内置词库和导出的备份会保留。此操作无法撤销。"
+        alert.informativeText = "已学词语、自定义短语、置顶、候选排序和隐藏设置将被删除，内置词库和导出的备份会保留。此操作无法撤销。"
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "清空").hasDestructiveAction = true
         alert.window.level = .popUpMenu
@@ -218,11 +220,46 @@ final class InputController: IMKInputController {
         composition.cancelShift()
         guard event.type == .keyDown else { return false }
         guard !(localEnglish ?? runtime.english), !shortcut, let byte = key(event) else {
-            composition.reset()
-            candidates?.hide()
+            reset()
             return false
         }
+        lastCandidateEdit = nil
         let handled = composition.press(byte, engine: runtime.engine)
+        return deliver(runtime, to: sender, handled: handled, time: event.timestamp)
+    }
+
+    private func interact(_ action: CandidateAction) {
+        guard let runtime = Runtime.shared, !PYASecureInput(), composition.active,
+              !(localEnglish ?? runtime.english), let sender = client() else {
+            reset()
+            return
+        }
+        composition.cancelShift()
+        switch action {
+        case .pick(let index):
+            guard composition.pick(index, engine: runtime.engine) else { reset(); return }
+            lastCandidateEdit = nil
+            _ = deliver(runtime, to: sender, handled: true, time: ProcessInfo.processInfo.systemUptime)
+            return
+        case .undo:
+            guard let edit = lastCandidateEdit,
+                  runtime.store.replace(DictionaryChange(before: edit.after, after: edit.before)) else {
+                NSSound.beep()
+                return
+            }
+            lastCandidateEdit = nil
+        case let .edit(source, destination):
+            guard let change = runtime.store.editCandidates(composition, from: source, to: destination) else {
+                NSSound.beep()
+                return
+            }
+            lastCandidateEdit = change
+        }
+        guard composition.refresh(runtime.engine), !PYASecureInput() else { reset(); return }
+        presentCandidates(runtime, sender)
+    }
+
+    private func deliver(_ runtime: Runtime, to sender: Any, handled: Bool, time: Double) -> Bool {
         if let text = composition.output {
             let learn = composition.learnable
             let index: Int64 = learn ? PYAGetIndex(sender) : -1
@@ -234,17 +271,26 @@ final class InputController: IMKInputController {
                 reset()
                 return handled
             }
-            if learn && composition.confirm(runtime.engine, caret: index, time: event.timestamp) {
+            if learn && composition.confirm(runtime.engine, caret: index, time: time) {
                 runtime.store.schedule()
             }
         }
+        presentCandidates(runtime, sender)
+        return handled
+    }
+
+    private func presentCandidates(_ runtime: Runtime, _ sender: Any) {
         // Position any suffix at the new caret after a partial commit.
         if let page = composition.page {
             if candidates == nil { candidates = CandidateWindow() }
-            candidates?.show(page, caret: PYAGetCaret(sender))
+            candidates?.show(page, caret: PYAGetCaret(sender),
+                             editable: runtime.store.available,
+                             customized: composition.customized(runtime.engine),
+                             undoable: lastCandidateEdit != nil) { [weak self] action in
+                self?.interact(action)
+            }
         } else {
             candidates?.hide()
         }
-        return handled
     }
 }

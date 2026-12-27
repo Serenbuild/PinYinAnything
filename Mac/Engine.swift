@@ -71,6 +71,18 @@ final class Composition {
     func press(_ key: UInt8, engine: Engine) -> Bool {
         pya_press(handle, engine.handle, key)
     }
+    func pick(_ index: Int, engine: Engine) -> Bool {
+        pya_pick(handle, engine.handle, Int32(index))
+    }
+    func customized(_ engine: Engine) -> Bool {
+        pya_customized(handle, engine.handle)
+    }
+    func stageMove(_ source: Int, to destination: Int, engine: Engine) -> Bool {
+        pya_stage_candidate(handle, engine.handle, Int32(source), Int32(destination))
+    }
+    func refresh(_ engine: Engine) -> Bool {
+        pya_refresh(handle, engine.handle)
+    }
     var output: String? {
         guard let text = pya_commit(handle), text.pointee != 0 else { return nil }
         return String(cString: text)
