@@ -32,26 +32,17 @@ struct Application {
             return
         }
         let app = NSApplication.shared
-        let directory = bundle.bundleURL.deletingLastPathComponent().path
-        if directory.hasSuffix("/Applications") || directory.hasPrefix("/Volumes/") ||
-            directory.contains("/AppTranslocation/") {
-            app.setActivationPolicy(.accessory)
-            let notice = NSAlert()
-            notice.messageText = "请先安装到「输入法」文件夹"
-            notice.informativeText = "在访达按 ⇧⌘G，输入 ~/Library/Input Methods/，将 PinYinAnything.app 放入这个文件夹。\n\n保存工作并退出登录，再登录后到系统设置 → 键盘 → 输入法 → 编辑 → ＋ 中添加 PinYinAnything。"
-            notice.addButton(withTitle: "知道了")
-            notice.window.level = .floating
-            notice.runModal()
-            return
-        }
-        Runtime.shared = Runtime(engine)
+        // Only the installer decides where to put the bundle. A runtime
+        // path (including a relocated one) cannot establish install status.
+        let checkServer = CommandLine.arguments.dropFirst().elementsEqual(["--check-server"])
+        if !checkServer { Runtime.shared = Runtime(engine) }
         let observer = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in Runtime.shared?.store.finish() }
         guard let name = bundle.infoDictionary?["InputMethodConnectionName"] as? String,
               let identifier = bundle.bundleIdentifier,
               let server = IMKServer(name: name, bundleIdentifier: identifier) else { exit(5) }
-        withExtendedLifetime(server) { app.run() }
+        withExtendedLifetime(server) { if !checkServer { app.run() } }
         NotificationCenter.default.removeObserver(observer)
         Runtime.shared?.store.finish()
     }

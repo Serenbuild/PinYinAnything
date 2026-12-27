@@ -45,11 +45,12 @@ enum Installation {
         try run("/usr/bin/codesign", ["--verify", "--strict", app.path])
     }
 
-    static func install(replacing previous: String?) throws {
+    static func install(replacing previous: String?, package: Bundle = .main) throws {
         let fs = FileManager.default
         guard getuid() != 0 else { throw SetupFailure("请使用普通 Mac 账户打开安装器。") }
-        guard let archive = Bundle.main.url(forResource: "Payload", withExtension: "zip"),
-              let digest = Bundle.main.object(forInfoDictionaryKey: "PayloadSHA256") as? String,
+        guard let version = package.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let archive = package.url(forResource: "Payload", withExtension: "zip"),
+              let digest = package.object(forInfoDictionaryKey: "PayloadSHA256") as? String,
               try SHA256.hash(data: Data(contentsOf: archive)).map({ String(format: "%02x", $0) }).joined() == digest
         else { throw SetupFailure("安装包内容不完整。请重新获取磁盘映像。") }
         try fs.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -85,12 +86,10 @@ enum Installation {
 }
 
 enum Registration {
-    static let modeID = Installation.identifier + ".Hans"
-
-    // A parent method can be registered but invisible in the input picker.
-    // Never report readiness based on the bundle identifier alone.
-    static func lookup(_ id: String) -> TISInputSource? {
-        let filter = [kTISPropertyInputSourceID as String: id,
+    // Keep the single, selectable source used in 0.9.1 so upgrading
+    // does not create a second keyboard or require migrating settings.
+    static func lookup() -> TISInputSource? {
+        let filter = [kTISPropertyInputSourceID as String: Installation.identifier,
                       kTISPropertyBundleID as String: Installation.identifier] as CFDictionary
         guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() else { return nil }
         return (list as! [TISInputSource]).first
@@ -106,8 +105,8 @@ enum Registration {
         languages.contains { ["zh", "zh-hans", "zh-cn", "zh-hans-cn"].contains($0.lowercased()) }
     }
     static func source() -> TISInputSource? {
-        guard let mode = lookup(modeID),
-              property(mode, kTISPropertyInputSourceType) as? String == (kTISTypeKeyboardInputMode as String),
+        guard let mode = lookup(),
+              property(mode, kTISPropertyInputSourceType) as? String == (kTISTypeKeyboardInputMethodWithoutModes as String),
               flag(mode, kTISPropertyInputSourceIsSelectCapable),
               isChinese(property(mode, kTISPropertyInputSourceLanguages) as? [String] ?? []) else { return nil }
         return mode
@@ -123,10 +122,8 @@ enum Registration {
             flag(source, kTISPropertyInputSourceIsEnableCapable)
     }
 
-    // Deliberately limited to our two IDs. Never enumerate other installed keyboards.
     static func diagnostic() -> String {
-        let parent = lookup(Installation.identifier) == nil ? "未找到" : "存在"
-        guard let mode = lookup(modeID) else { return "主记录：\(parent) · 简体拼音模式：未找到" }
+        guard let mode = lookup() else { return "未找到 PinYinAnything 输入源" }
         let name = property(mode, kTISPropertyLocalizedName) as? String ?? "—"
         let languages = (property(mode, kTISPropertyInputSourceLanguages) as? [String] ?? []).joined(separator: ", ")
         let selectable = flag(mode, kTISPropertyInputSourceIsSelectCapable) ? "可选" : "不可选"

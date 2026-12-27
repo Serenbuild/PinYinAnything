@@ -35,4 +35,29 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hoste
   if "$installer" --install; then echo "Unexpected duplicate install"; exit 1; fi
   codesign --verify --strict "$destination"
   echo "Installer payload, registration and duplicate-install protection passed"
+
+  # Only change the signature and version of the disposable copy just installed.
+  # Run the same verified replacement as the UI, without adding a CLI overwrite.
+  plist="$destination/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 0.9.1 "$plist"
+  plutil -replace CFBundleVersion -string 10 "$plist"
+  codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$destination"
+  xcrun swiftc -swift-version 5 -parse-as-library -framework Carbon -framework CryptoKit \
+    Installer/Installation.swift Tests/Upgrade.swift -o "$tmp/upgrade"
+  "$tmp/upgrade" "$root/build/PinYinAnything 安装器.app"
+  codesign --verify --strict "$destination"
+  cmp build/PinYinAnything.app/Contents/Info.plist "$plist"
+
+  # Simulate the path string that used to trigger a blocking modal dialog.
+  relocated="$tmp/AppTranslocation/test/d/PinYinAnything.app"
+  mkdir -p "$(dirname "$relocated")"
+  ditto "$destination" "$relocated"
+  python3 - "$destination" "$relocated" <<'PY'
+from pathlib import Path
+import subprocess, sys
+for bundle in sys.argv[1:]:
+    binary = Path(bundle, "Contents/MacOS/PinYinAnything")
+    subprocess.run([str(binary), "--check-server"], check=True, timeout=15)
+print("Verified IMKServer startup at installed and simulated relocated paths")
+PY
 fi

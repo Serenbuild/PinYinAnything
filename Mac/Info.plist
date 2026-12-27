@@ -21,26 +21,4 @@
   <key>TISIconIsTemplate</key><true/>
   <key>tsInputMethodCharacterRepertoireKey</key><array><string>Hans</string></array>
   <key>tsInputMethodIconFileKey</key><string>PinTemplate.tiff</string>
-  <key>ComponentInputModeDict</key>
-  <dict>
-    <key>tsInputModeListKey</key>
-    <dict>
-      <key>com.serenbuild.inputmethod.PinYinAnything.Hans</key>
-      <dict>
-        <key>TISInputSourceID</key><string>com.serenbuild.inputmethod.PinYinAnything.Hans</string>
-        <key>TISIntendedLanguage</key><string>zh-Hans</string>
-        <key>TISIconIsTemplate</key><true/>
-        <key>tsInputModeCharacterRepertoireKey</key><array><string>Hans</string></array>
-        <key>tsInputModeIsVisibleKey</key><true/>
-        <key>tsInputModeDefaultStateKey</key><true/>
-        <key>tsInputModePrimaryInScriptKey</key><true/>
-        <key>tsInputModeScriptKey</key><string>smSimpChinese</string>
-        <key>tsInputModeMenuIconFileKey</key><string>PinTemplate.tiff</string>
-        <key>tsInputModeAlternateMenuIconFileKey</key><string>PinTemplate.tiff</string>
-        <key>tsInputModePaletteIconFileKey</key><string>PinTemplate.tiff</string>
-      </dict>
-    </dict>
-    <key>tsVisibleInputModeOrderedArrayKey</key>
-    <array><string>com.serenbuild.inputmethod.PinYinAnything.Hans</string></array>
-  </dict>
 </dict></plist>

@@ -67,17 +67,12 @@ for path in Path('Installer').glob('*.swift'):
         raise SystemExit('Unexpected installer capability in '+str(path))
 print("Installer separation and icon declaration checks passed")
 
-modeID = p['CFBundleIdentifier'] + '.Hans'
-group = p['ComponentInputModeDict']
-assert group['tsVisibleInputModeOrderedArrayKey'] == [modeID]
-assert list(group['tsInputModeListKey']) == [modeID]
-mode = group['tsInputModeListKey'][modeID]
-assert mode['TISInputSourceID'] == modeID and mode['TISIntendedLanguage'] == 'zh-Hans'
-assert mode['tsInputModeCharacterRepertoireKey'] == ['Hans']
-for flag in ['IsVisible', 'PrimaryInScript', 'DefaultState']:
-    assert mode['tsInputMode'+flag+'Key'] is True
-for kind in ['Menu', 'AlternateMenu', 'Palette']:
-    assert mode['tsInputMode'+kind+'IconFileKey'] == p['tsInputMethodIconFileKey']
+sourceID = p['TISInputSourceID']
+assert sourceID == p['CFBundleIdentifier'] == 'com.serenbuild.inputmethod.PinYinAnything'
+assert 'ComponentInputModeDict' not in p
+assert p['tsInputMethodCharacterRepertoireKey'] == ['Hans']
 for locale in ['zh-Hans','en']:
-    assert '"'+modeID+'" = "PinYinAnything ' in Path('Mac',locale+'.lproj','InfoPlist.strings').read_text()
-print("Simplified Chinese mode metadata, order and display names passed")
+    assert '"'+sourceID+'" = "PinYinAnything";' in Path('Mac',locale+'.lproj','InfoPlist.strings').read_text()
+startup = Path('Mac/Application.swift').read_text()
+assert not any(token in startup for token in ['NSAlert', '请先安装到', '/AppTranslocation/', '/Volumes/', '/Applications'])
+print("Stable single-source identity and noninteractive startup checks passed")
