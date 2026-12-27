@@ -10,11 +10,13 @@ namespace {
 struct Path {
     int score;
     std::string text;
-    bool endsLatin=false;
+    bool endsLatin() const {
+        return !text.empty() && static_cast<unsigned char>(text.back())<128;
+    }
 
     Path append(const std::string& value,int delta,bool latin=false) const {
-        if (text.empty() || (!endsLatin && !latin)) return {score+delta,text+value,latin};
-        return {score+delta,text+" "+value,latin};
+        if (text.empty() || (!latin && !endsLatin())) return {score+delta,text+value};
+        return {score+delta,text+" "+value};
     }
 };
 using Paths = std::vector<Path>;
@@ -38,9 +40,22 @@ bool domainStem(const std::string& raw) {
     return stems.count(raw);
 }
 void trim(Paths& list, std::size_t count) {
+    if (list.size()<=1) return;
     std::stable_sort(list.begin(), list.end(), [](const Path& a, const Path& b) {
         return a.score > b.score;
     });
+    // The beam holds at most eight entries. Compact it in place without
+    // allocating a hash table or copying strings at every syllable.
+    if (count<=beam) {
+        auto out=list.begin();
+        for (auto it=list.begin(); it!=list.end(); ++it) {
+            if (std::any_of(list.begin(),out,[&](const Path& p){ return p.text==it->text; })) continue;
+            if (out!=it) *out=std::move(*it);
+            if (std::size_t(++out-list.begin())==count) break;
+        }
+        list.erase(out,list.end());
+        return;
+    }
     std::unordered_set<std::string> seen;
     Paths result;
     for (auto& p : list) {
@@ -199,7 +214,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 if (++used>beam) break;
                 for (const auto& prev:src)
                     paths[end].push_back(prev.append(entry.text,entry.weight-250 +
-                        (prev.endsLatin ? 0 : context_.score(prev.text,entry.text))));
+                        (prev.endsLatin() ? 0 : context_.score(prev.text,entry.text))));
             }
         }
     }
