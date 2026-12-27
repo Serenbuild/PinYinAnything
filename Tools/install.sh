@@ -10,4 +10,5 @@ mkdir -p "$HOME/Library/Input Methods"
 codesign --verify --strict build/PinYinAnything.app
 ditto build/PinYinAnything.app "$dest"
 codesign --verify --strict "$dest"
+xcrun swift Tools/Register.swift
 echo "Installed for this user. Log out and back in, then add PinYinAnything in Keyboard settings."

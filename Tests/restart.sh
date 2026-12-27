@@ -23,3 +23,9 @@ ln -s "$root/Data" "$tmp/Data"
   ./check rollback
 )
 echo "Per-app language and six-process dictionary migration, backup and rollback checks passed"
+
+# Only the disposable GitHub-hosted Mac gets an installation. Never touch a
+# developer's input sources when running the restart tests on a personal Mac.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  bash Tools/install.sh
+fi

@@ -14,12 +14,14 @@ Swift 负责输入事件、候选窗、模式切换与本地词库读写，通�
 
 ## 在 Mac 上试用
 
-需安装 Xcode Command Line Tools。建议先检查源码，再在项目根目录执行以下命令。
+**使用 DMG 无需安装开发工具。** 不要拖进「应用程序」，也无需双击启动。按[安装说明](Tools/Install.txt)将输入法放进 `~/Library/Input Methods/`，退出登录并重新登录，再添加输入源。
+
+从源码构建才需安装 Xcode Command Line Tools。建议先检查源码，再在项目根目录执行以下命令。
 
     make test
     make install
 
-安装范围仅限当前账户。若使用预览 DMG，在访达中按 Shift + Command + G 打开
+安装范围仅限当前账户。`make install` 复制完成后会请求系统注册，并按输入源 ID 检查结果，不主动启用或切换。若使用预览 DMG，在访达中按 Shift + Command + G 打开
 `~/Library/Input Methods/`，将 PinYinAnything.app 拖入该文件夹。首次安装可先创建目录。
 安装后退出登录再登录，在系统设置 → 键盘 → 输入法 → 编辑 → ＋ 中搜索 PinYinAnything，查看简体中文分类。
 建议保留系统输入法。预览包只做临时签名，未经 Apple 公证。如系统拦截，优先本地构建，请保留系统安全设置。
