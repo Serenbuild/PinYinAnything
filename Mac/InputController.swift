@@ -6,6 +6,13 @@ final class InputController: IMKInputController {
     private let composition = Composition()
     private var candidates: CandidateWindow?
     private var badge: ModeBadge?
+    // Keep temporary Shift changes on this controller, never in a host history.
+    private var localEnglish: Bool?
+    private var menuKey: Data?
+    private func currentKey() -> Data? {
+        guard !PYASecureInput() else { return nil }
+        return AppLanguages.key(PYAHostBundleID(self))
+    }
 
     private func reset() {
         composition.reset()
@@ -16,10 +23,17 @@ final class InputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         reset()
         super.activateServer(sender)
+        menuKey = nil
+        localEnglish = nil
+        if let languages = Runtime.shared?.languages, languages.hasRules {
+            localEnglish = languages.mode(for: currentKey())
+        }
     }
 
     override func deactivateServer(_ sender: Any!) {
         reset()
+        menuKey = nil
+        localEnglish = nil
         Runtime.shared?.store.flush()
         super.deactivateServer(sender)
     }
@@ -36,9 +50,29 @@ final class InputController: IMKInputController {
     override func menu() -> NSMenu! {
         guard let runtime = Runtime.shared else { return nil }
         let menu = NSMenu(title: "PinYinAnything")
-        let language = runtime.english ? "切换到中文 ⇧" : "切换到英文 ⇧"
+        let language = (localEnglish ?? runtime.english) ? "切换到中文 ⇧" : "切换到英文 ⇧"
         menu.addItem(withTitle: language, action: #selector(changeLanguage(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        let languages = runtime.languages
+        menuKey = currentKey()
+        if languages.failed {
+            menu.addItem(withTitle: "应用语言设置不可用", action: nil, keyEquivalent: "")
+        } else if let key = menuKey {
+            let mode = languages.mode(for: key)
+            let options: [(String, Selector, Bool?)] = [
+                ("本应用跟随全局", #selector(followGlobal(_:)), nil),
+                ("本应用默认中文", #selector(defaultChinese(_:)), false),
+                ("本应用默认英文", #selector(defaultEnglish(_:)), true)
+            ]
+            for (title, action, value) in options {
+                let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+                item.state = mode == value ? .on : .off
+            }
+        }
+        if languages.hasRules || languages.failed {
+            menu.addItem(withTitle: "清除所有应用语言设置…", action: #selector(clearDefaults(_:)), keyEquivalent: "")
+        }
+        if menuKey != nil || languages.hasRules || languages.failed { menu.addItem(.separator()) }
         let fuzzy = menu.addItem(withTitle: "模糊音", action: #selector(changeFuzzy(_:)), keyEquivalent: "")
         fuzzy.state = runtime.engine.fuzzy ? .on : .off
         let failed = runtime.store.failed
@@ -53,6 +87,33 @@ final class InputController: IMKInputController {
         let clear = failed ? "重置本地词库…" : "清空个人词库… (\(runtime.engine.count))"
         menu.addItem(withTitle: clear, action: #selector(erasePersonal(_:)), keyEquivalent: "")
         return menu
+    }
+
+    private func setDefault(_ english: Bool?) {
+        guard let key = menuKey, key == currentKey(),
+              Runtime.shared?.languages.set(english, for: key) == true else {
+            NSSound.beep()
+            return
+        }
+        reset()
+        localEnglish = english
+    }
+
+    @objc private func followGlobal(_ sender: Any?) { setDefault(nil) }
+    @objc private func defaultChinese(_ sender: Any?) { setDefault(false) }
+    @objc private func defaultEnglish(_ sender: Any?) { setDefault(true) }
+
+    @objc private func clearDefaults(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "让所有应用跟随全局中英文设置？"
+        alert.informativeText = "将移除所有应用的默认语言，个人词库保持不变。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "清除").hasDestructiveAction = true
+        alert.window.level = .popUpMenu
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard Runtime.shared?.languages.clear() == true else { NSSound.beep(); return }
+        reset()
+        localEnglish = nil
     }
 
     @objc private func changeFuzzy(_ sender: Any?) {
@@ -110,9 +171,10 @@ final class InputController: IMKInputController {
     @objc private func changeLanguage(_ sender: Any?) {
         guard let runtime = Runtime.shared else { return }
         reset()
-        runtime.english.toggle()
+        if let localEnglish { self.localEnglish = !localEnglish }
+        else { runtime.english.toggle() }
         if badge == nil { badge = ModeBadge() }
-        badge?.show(english: runtime.english)
+        badge?.show(english: localEnglish ?? runtime.english)
     }
 
     private func key(_ event: NSEvent) -> UInt8? {
@@ -145,7 +207,7 @@ final class InputController: IMKInputController {
             if composition.shift(event.keyCode, down: flags.contains(.shift),
                                  other: shortcut || flags.contains(.function), time: event.timestamp) {
                 // Only an explicit Shift tap can commit a pending literal on a mode change.
-                if !runtime.english, let raw = composition.page?.reading {
+                if !(localEnglish ?? runtime.english), let raw = composition.page?.reading {
                     guard PYAInsert(sender, raw) else { return false }
                 }
                 changeLanguage(nil)
@@ -155,7 +217,7 @@ final class InputController: IMKInputController {
 
         composition.cancelShift()
         guard event.type == .keyDown else { return false }
-        guard !runtime.english, !shortcut, let byte = key(event) else {
+        guard !(localEnglish ?? runtime.english), !shortcut, let byte = key(event) else {
             composition.reset()
             candidates?.hide()
             return false

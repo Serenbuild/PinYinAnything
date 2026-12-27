@@ -10,6 +10,7 @@ ln -s "$root/Data" "$tmp/Data"
   cd "$tmp"
   ./check learn
   test "$(stat -f %Lp fixture.v1)" = 600
+  test "$(stat -f %Lp AppLanguages.v1)" = 600
   ./check reload
   ./check cleared
   ./check manage
@@ -18,4 +19,4 @@ ln -s "$root/Data" "$tmp/Data"
   ./check verify
   ./check rollback
 )
-echo "Six-process dictionary migration, backup and rollback checks passed"
+echo "Per-app language and six-process dictionary migration, backup and rollback checks passed"

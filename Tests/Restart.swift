@@ -15,8 +15,20 @@ struct RestartTest {
             guard let bytes = engine.snapshot(), WordFile.save(bytes, to: url) else { exit(2) }
         }
         guard WordFile.load(url, into: engine) else { exit(3) }
+        let languages = AppLanguages(beside: url)
+        let settings = directory.appendingPathComponent("AppLanguages.v1")
+        let terminal = AppLanguages.key("example.Terminal")!
+        let chat = AppLanguages.key("example.Chat")!
         switch CommandLine.arguments.last {
         case "learn":
+            precondition(!languages.hasRules && !languages.failed)
+            precondition(languages.mode(for: chat) == nil && languages.mode(for: nil) == nil)
+            precondition(AppLanguages.key("../bad") == nil && AppLanguages.key(nil) == nil)
+            precondition(!FileManager.default.fileExists(atPath: settings.path))
+            precondition(languages.set(true, for: terminal) && languages.set(false, for: chat))
+            let stored = try Data(contentsOf: settings)
+            precondition(stored.range(of: Data("example".utf8)) == nil)
+            precondition(stored.count == 7 + 2 * 33)
             precondition(!WordFile.fuzzy(beside: url))
             precondition(WordFile.save(Data([1]), to: WordFile.fuzzyFile(beside: url)))
             precondition(engine.count == 0)
@@ -31,6 +43,14 @@ struct RestartTest {
             let bytes = try Data(contentsOf: url)
             precondition(bytes == Data("PYA1 1\nshijian\t事件\t2\nEND 1\n".utf8))
         case "reload":
+            precondition(languages.mode(for: AppLanguages.key("example.terminal")) == true)
+            precondition(languages.mode(for: chat) == false)
+            precondition(languages.mode(for: AppLanguages.key("other.App")) == nil)
+            precondition(languages.set(nil, for: terminal))
+            type("yongapidiaoyong ")
+            precondition(session.output == "用 API 调用" && !session.learnable)
+            type("yong'MySDK2'diaoyong ")
+            precondition(session.output == "用 MySDK2 调用" && !session.learnable)
             engine.fuzzy = WordFile.fuzzy(beside: url)
             precondition(engine.fuzzy)
             type("lanjin")
@@ -43,6 +63,8 @@ struct RestartTest {
             engine.clear()
             save()
         case "cleared":
+            precondition(languages.mode(for: terminal) == nil && languages.mode(for: chat) == false)
+            precondition(languages.clear() && !languages.hasRules)
             precondition(!WordFile.fuzzy(beside: url))
             type("mingtianshangwujiudiankaihui ")
             precondition(session.output == "明天上午九点开会")
@@ -80,6 +102,12 @@ struct RestartTest {
             precondition(!session.shift(56, down: true, other: false, time: 1))
             precondition(session.shift(56, down: false, other: false, time: 1.1))
         case "manage":
+            precondition(!languages.hasRules && !languages.failed)
+            precondition(WordFile.save(Data([0, 1]), to: settings))
+            let broken = AppLanguages(beside: url)
+            precondition(broken.failed && !broken.set(true, for: chat))
+            let unchangedSettings = try Data(contentsOf: settings)
+            precondition(unchangedSettings == Data([0, 1]) && broken.clear())
             let store = PersonalStore(engine, fixture: url)
             precondition(store.available)
             type("shijian2")
@@ -131,6 +159,10 @@ struct RestartTest {
             engine.enabled = true
             store.finish()
         case "rollback":
+            precondition(!languages.failed && languages.set(true, for: terminal))
+            try FileManager.default.removeItem(at: settings)
+            try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+            precondition(!languages.set(false, for: terminal) && languages.mode(for: terminal) == true)
             let store = PersonalStore(engine, fixture: url)
             precondition(engine.count == 3 && engine.paused)
             let old = engine.snapshot()

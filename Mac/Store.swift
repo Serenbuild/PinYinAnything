@@ -172,7 +172,7 @@ enum WordFile {
 /// Mutable state stays on the IMK thread. Only immutable snapshots enter the queue.
 final class PersonalStore {
     private let engine: Engine
-    private var file: URL?
+    private(set) var file: URL?
     private let writer = DispatchQueue(label: "com.serenbuild.PinYinAnything.local", qos: .utility)
     private var revision: UInt64 = 0
     private var pending = false
@@ -265,5 +265,75 @@ final class PersonalStore {
     }
     func finish() {
         if pending { persistNow() } else { writer.sync {} }
+    }
+}
+
+/// Only explicit defaults are persisted. No host list, timestamps or automatic writes.
+final class AppLanguages {
+    private let file: URL?
+    private static let header = Data("PYA-L1\n".utf8)
+    private static let capacity = 128
+    private var rules: [Data: Bool] = [:]
+    private(set) var failed = false
+    var hasRules: Bool { !rules.isEmpty }
+
+    init(beside dictionary: URL?) {
+        file = dictionary?.deletingLastPathComponent().appendingPathComponent("AppLanguages.v1")
+        guard let file else { failed = true; return }
+        let fd = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { failed = errno != ENOENT; return }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        let bound = Self.header.count + Self.capacity * 33
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+              info.st_nlink == 1, info.st_mode & 0o777 == 0o600,
+              info.st_size <= bound, let bytes = try? handle.read(upToCount: bound + 1),
+              bytes.count == info.st_size, bytes.starts(with: Self.header),
+              (bytes.count - Self.header.count) % 33 == 0 else { failed = true; return }
+        var loaded: [Data: Bool] = [:]
+        for i in stride(from: Self.header.count, to: bytes.count, by: 33) {
+            let key = Data(bytes[i..<(i + 32)])
+            let flag = bytes[i + 32]
+            guard flag <= 1, loaded[key] == nil else { failed = true; return }
+            loaded[key] = flag == 1
+        }
+        rules = loaded
+    }
+
+    static func key(_ id: String?) -> Data? {
+        guard let id, (3...255).contains(id.utf8.count), id.contains("."),
+              !id.hasPrefix("."), !id.hasSuffix("."), !id.contains(".."),
+              id.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                                  (48...57).contains($0) || $0 == 45 || $0 == 46 }) else { return nil }
+        return Data(SHA256.hash(data: Data(id.lowercased().utf8)))
+    }
+
+    func mode(for key: Data?) -> Bool? {
+        guard let key else { return nil }
+        return rules[key]
+    }
+
+    func set(_ english: Bool?, for key: Data) -> Bool {
+        guard !failed, key.count == 32 else { return false }
+        if rules[key] == english { return true }
+        var next = rules
+        next[key] = english
+        return replace(next)
+    }
+
+    func clear() -> Bool { replace([:]) }
+
+    private func replace(_ next: [Data: Bool]) -> Bool {
+        guard let file, next.count <= Self.capacity else { return false }
+        var bytes = Self.header
+        for key in next.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+            bytes.append(key)
+            bytes.append(next[key] == true ? 1 : 0)
+        }
+        guard WordFile.save(bytes, to: file) else { return false }
+        rules = next
+        failed = false
+        return true
     }
 }
