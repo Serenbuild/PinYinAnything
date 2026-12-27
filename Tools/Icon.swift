@@ -44,5 +44,7 @@ for points in [16, 32, 128, 256, 512] {
 
 let mark = source("PinTemplate")
 let reps = [1, 2].map { render(mark, points: 18, scale: $0) }
-let tiff = NSBitmapImageRep.tiffRepresentation(of: reps, using: .none, factor: 0)!
+let template = NSImage(size: NSSize(width: 18, height: 18))
+for rep in reps { template.addRepresentation(rep) }
+let tiff = template.tiffRepresentation!
 try tiff.write(to: root.appendingPathComponent("PinTemplate.tiff"))
