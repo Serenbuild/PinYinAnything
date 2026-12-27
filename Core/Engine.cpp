@@ -114,7 +114,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
             if (personal && cuts.empty() && !(i==0 && end==n)) {
                 if (const auto* learned=personal->find(segment)) {
                     for (const auto& term:*learned) {
-                        if (term.first.size()<6 || segment.size()<=term.first.size()/3) continue;
+                        if (!term.second || term.first.size()<6 || segment.size()<=term.first.size()/3) continue;
                         for (const auto& prev:src)
                             paths[end].push_back({prev.score-45+term.second,prev.text+term.first});
                     }
@@ -273,6 +273,12 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             refresh(lex,personal);
             return {true,{}};
         }
+        // Custom expansions require intentional selection. Never expand a
+        // private phrase just because a URL or a sentence contains its code.
+        if (personal && offset_<choices_.size() && personal->isManual(
+                raw_.substr(0,selectionLength_),choices_[offset_]) &&
+            (c=='.' || c==':' || c==',' || c=='!' || c=='?' || c==';' || c=='(' || c==')' || c=='\\'))
+            return literal(c,c=='.' || c==':');
         const bool latin=!choices_.empty() && !choices_.front().empty()
             && static_cast<unsigned char>(choices_.front()[0])<128
             && choices_.front().find(' ')==std::string::npos;

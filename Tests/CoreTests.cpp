@@ -1,3 +1,4 @@
+#include "ManageTests.hpp"
 #include "Generated.hpp"
 #include "SpellingTests.hpp"
 #include "InputTests.hpp"
@@ -16,6 +17,7 @@ int main() {
     assert(rejected);
     Lexicon lex("Data");
     testPersonal(lex);
+    testManage(lex);
     testBridge();
     testInput(lex);
     testSpelling(lex);

@@ -37,19 +37,33 @@ struct Fragment {
 class Personal {
     using Pair=std::pair<std::string,std::string>;
     using Table=std::map<std::string,std::map<std::string,int>>;
+    // Zero weight denotes an explicit phrase. Positive scores are learned.
     Table words;
+    std::map<std::string,std::string> pins;
+    std::size_t manual=0;
+    bool stopped=false;
+    void invalidate() { pending.clear(); ++generation; }
     std::set<Pair> pending;
     std::size_t count=0;
     bool active=true;
     std::uint64_t generation=1;
     bool note(const std::string& key,const std::string& word);
 public:
-    static constexpr std::size_t capacity=2048;
+    static constexpr std::size_t capacity=4096, manualLimit=512, byteLimit=524288;
+    bool paused() const { return stopped; }
+    bool learning() const { return active && !stopped; }
+    void pause(bool value) { stopped=value; invalidate(); }
+    bool add(const std::string& key,const std::string& text);
+    bool erase(const std::string& key,const std::string& text);
+    bool pin(const std::string& key,const std::string& text);
+    bool unpin(const std::string& key,const std::string& text);
+    bool isPinned(const std::string& key,const std::string& text) const;
+    bool isManual(const std::string& key,const std::string& text) const;
     static bool valid(const std::string& key,const std::string& word);
     bool enabled() const { return active; }
     std::size_t size() const { return count; }
-    void enable(bool value) { active=value; pending.clear(); ++generation; }
-    void clear() { words.clear(); count=0; enable(active); }
+    void enable(bool value) { active=value; invalidate(); }
+    void clear() { words.clear(); pins.clear(); count=manual=0; invalidate(); }
     // The caller supplies confirmed selections only. No document text is read.
     bool confirm(const std::string& key,const std::string& word,Fragment& last,
                  std::size_t caret,double time);

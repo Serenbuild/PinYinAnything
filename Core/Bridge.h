@@ -21,6 +21,19 @@ int pya_size(const PYAEngine*);
 const char* pya_snapshot(PYAEngine*);
 bool pya_restore(PYAEngine*, const uint8_t* bytes, size_t length);
 
+// Edits are staged, persisted as one snapshot, and only then published.
+#define PYA_ADD 1
+#define PYA_PIN 2
+#define PYA_UNPIN 3
+#define PYA_FORGET 4
+#define PYA_PAUSE 5
+#define PYA_MAX_BYTES 524288
+bool pya_paused(const PYAEngine*);
+bool pya_stage_edit(PYAEngine*, int action, const char* key, const char* text);
+bool pya_stage_import(PYAEngine*, const uint8_t* bytes, size_t length);
+const char* pya_staged_snapshot(PYAEngine*);
+void pya_finish_edit(PYAEngine*, bool commit);
+
 PYASession* pya_session(void);
 void pya_release(PYASession*);
 void pya_reset(PYASession*);

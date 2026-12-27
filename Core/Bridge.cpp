@@ -1,15 +1,21 @@
 #include "Bridge.h"
 #include "Engine.hpp"
 #include <utility>
+#include <optional>
+static_assert(PYA_MAX_BYTES==pya::Personal::byteLimit);
 
 struct PYAEngine {
     explicit PYAEngine(const char* directory):lex(directory) {}
     pya::Lexicon lex;
     pya::Personal personal;
+    std::optional<pya::Personal> staged;
+    std::uint64_t epoch=0;
     std::string snapshot;
+    void invalidate() { staged.reset(); snapshot.clear(); ++epoch; }
 };
 struct PYASession {
     pya::Session input;
+    std::uint64_t epoch=0;
     pya::ShiftTap shift;
     pya::Fragment previous;
     std::string reading, output;
@@ -21,10 +27,10 @@ PYAEngine* pya_create(const char* path) {
 }
 void pya_destroy(PYAEngine* engine) { delete engine; }
 bool pya_enabled(const PYAEngine* e) { return e && e->personal.enabled(); }
-void pya_enable(PYAEngine* e, bool on) { if (e) e->personal.enable(on); }
+void pya_enable(PYAEngine* e, bool on) { if (e) { e->personal.enable(on); e->invalidate(); } }
 void pya_set_fuzzy(PYAEngine* e, bool on) { if (e) e->lex.setFuzzy(on); }
 void pya_clear(PYAEngine* e) {
-    if (e) { e->personal.clear(); e->snapshot.clear(); }
+    if (e) { e->personal.clear(); e->invalidate(); }
 }
 int pya_size(const PYAEngine* e) { return e ? int(e->personal.size()) : 0; }
 const char* pya_snapshot(PYAEngine* e) {
@@ -35,9 +41,63 @@ const char* pya_snapshot(PYAEngine* e) {
     } catch (...) { return nullptr; }
 }
 bool pya_restore(PYAEngine* e, const uint8_t* bytes, size_t length) {
-    if (!e || !bytes || !length || length>131072) return false;
-    try { return e->personal.restore(std::string(reinterpret_cast<const char*>(bytes),length)); }
+    if (!e || !bytes || !length || length>PYA_MAX_BYTES) return false;
+    try {
+        if (!e->personal.restore(std::string(reinterpret_cast<const char*>(bytes),length))) return false;
+        e->invalidate();
+        return true;
+    }
     catch (...) { return false; }
+}
+bool pya_paused(const PYAEngine* e) { return e && e->personal.paused(); }
+bool pya_stage_edit(PYAEngine* e,int action,const char* key,const char* text) {
+    if (!e) return false;
+    e->staged.reset();
+    if (!key || !text || !e->personal.enabled()) return false;
+    try {
+        auto candidate=e->personal;
+        bool ok=false;
+        switch (action) {
+            case PYA_ADD: ok=candidate.add(key,text); break;
+            case PYA_PIN: ok=candidate.pin(key,text); break;
+            case PYA_UNPIN: ok=candidate.unpin(key,text); break;
+            case PYA_FORGET: ok=candidate.erase(key,text); break;
+            case PYA_PAUSE: candidate.pause(!candidate.paused()); ok=true; break;
+        }
+        if (ok) e->staged.emplace(std::move(candidate));
+        return ok;
+    } catch (...) { return false; }
+}
+bool pya_stage_import(PYAEngine* e,const uint8_t* bytes,size_t length) {
+    if (!e) return false;
+    e->staged.reset();
+    if (!bytes || !length || length>PYA_MAX_BYTES || !e->personal.enabled()) return false;
+    try {
+        pya::Personal candidate;
+        if (!candidate.restore(std::string(reinterpret_cast<const char*>(bytes),length))) return false;
+        // Backups contain data only. Never let a backup change local privacy choices.
+        candidate.enable(e->personal.enabled());
+        candidate.pause(e->personal.paused());
+        e->staged.emplace(std::move(candidate));
+        return true;
+    } catch (...) { return false; }
+}
+const char* pya_staged_snapshot(PYAEngine* e) {
+    if (!e || !e->staged) return nullptr;
+    try {
+        e->snapshot=e->staged->snapshot();
+        return e->snapshot.c_str();
+    } catch (...) { return nullptr; }
+}
+void pya_finish_edit(PYAEngine* e,bool commit) {
+    if (!e || !e->staged) return;
+    if (commit) {
+        e->personal=std::move(*e->staged);
+        e->invalidate();
+    } else {
+        e->staged.reset();
+        e->snapshot.clear();
+    }
 }
 PYASession* pya_session() {
     try { return new PYASession; } catch (...) { return nullptr; }
@@ -58,15 +118,20 @@ void pya_cancel_shift(PYASession* s) { if (s) s->shift.cancel(); }
 bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
     if (!s || !e) return false;
     try {
+        if (s->epoch!=e->epoch) {
+            pya_reset(s);
+            s->epoch=e->epoch;
+        }
         s->shift.cancel();
         s->reading.clear();
         s->output.clear();
         if (key>127) { pya_reset(s); return false; }
-        if (e->personal.enabled() && (key==' ' || (key>='1' && key<='5')) &&
+        if (e->personal.learning() && (key==' ' || (key>='1' && key<='5')) &&
             !s->input.suggested(s->input.offset()+(key==' '?0:key-'1')))
             s->reading=s->input.raw().substr(0,s->input.selectionLength());
         auto result=s->input.key(char(key),e->lex,&e->personal);
         s->output=std::move(result.commit);
+        if (!s->reading.empty() && e->personal.isManual(s->reading,s->output)) s->reading.clear();
         if (!result.handled || key==27 || key=='\r' || key=='\b' ||
             (!s->output.empty() && !pya_learnable(s))) s->previous={};
         return result.handled;
@@ -80,7 +145,7 @@ bool pya_learnable(const PYASession* s) {
     return s && pya::Personal::valid(s->reading,s->output);
 }
 bool pya_confirm(PYASession* s,PYAEngine* e,int64_t caret,double time) {
-    if (!s || !e) return false;
+    if (!s || !e || s->epoch!=e->epoch) return false;
     try {
         auto reading=std::exchange(s->reading,{});
         auto output=std::exchange(s->output,{});

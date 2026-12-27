@@ -1,0 +1,65 @@
+#pragma once
+#include "../Core/Engine.hpp"
+#include <cassert>
+#include <iostream>
+
+inline void testManage(const pya::Lexicon& lex) {
+    using namespace pya;
+    Personal p;
+    const std::string legacy="PYA1 1\nshijian\t事件\t2\nEND 1\n";
+    assert(p.restore(legacy) && p.snapshot()==legacy);
+    assert(p.add("xt","XTASTE") && p.add("pya","PinYinAnything"));
+    assert(p.add("pr","Pull Request") && p.add("llm","本地 LLM 推理 🚀"));
+    assert(p.add("shijian","实践") && p.pin("shijian","事件"));
+    assert(lex.lookup("xt",&p).front()=="XTASTE");
+    assert(lex.lookup("pr",&p).front()=="Pull Request");
+    assert(lex.lookup("llm",&p).front()=="本地 LLM 推理 🚀");
+    assert(lex.lookup("shijian",&p).front()=="事件");
+    assert(p.pin("shijian","实践") && lex.lookup("shijian",&p).front()=="实践");
+    assert(p.unpin("shijian","实践") && !p.unpin("shijian","实践"));
+    assert(p.erase("shijian","实践") && !p.erase("shijian","实践"));
+    assert(lex.lookup("shijian",&p).front()=="事件");
+    assert(p.erase("shijian","事件") && lex.lookup("shijian",&p).front()=="时间");
+    assert(p.add("ab","自动") && !p.add("ab","自动"));
+    Fragment f;
+    for (int i=0;i<5;++i) assert(!p.confirm("ab","自动",f,0,i));
+    assert(!p.confirm("shijian","事件",f,0,1));
+    p.pause(true);
+    auto snapshot=p.snapshot();
+    for (int i=0;i<4;++i) assert(!p.confirm("shijian","事件",f,0,i));
+    assert(p.snapshot()==snapshot && lex.lookup("pya",&p).front()=="PinYinAnything");
+    Personal q;
+    assert(q.restore(snapshot) && q.paused() && q.snapshot()==snapshot);
+    q.enable(false);
+    auto hidden=lex.lookup("pya",&q);
+    assert(std::find(hidden.begin(),hidden.end(),"PinYinAnything")==hidden.end());
+    q.enable(true);
+    assert(q.paused());
+    q.pause(false);
+    assert(!q.confirm("shijian","事件",f,0,1));
+    assert(q.confirm("shijian","事件",f,0,2));
+    assert(q.pin("shijian","事件"));
+    for (auto word:{"","\t","a\nb","  "," \r","a\x1b","x\xe2\x80\xae","x\xc0\xaf","x\xed\xa0\x80"}) {
+        assert(!q.add("bad",word));
+    }
+    assert(!q.add("Ab","a") && !q.add("a1","a") && !q.add(std::string(65,'a'),"a"));
+    assert(!q.add("a",std::string(257,'x')));
+    auto old=q.snapshot();
+    for (const std::string& bad:std::vector<std::string>{
+        old.substr(0,old.size()-1),old+old,std::string(524289,'a'),
+        "PYA2 1 0\na\tword\t0\t1\na\tword\t0\t0\nEND 2\n",
+        "PYA2 1 0\na\tname\t0\t1\na\tword\t0\t1\nEND 2\n",
+        "PYA2 1 0\na\tword\t0\t1\nEND 0\n"}) {
+        assert(!q.restore(bad) && q.snapshot()==old);
+    }
+    for (std::size_t i=0;i<Personal::capacity+10;++i) {
+        std::string key="x";
+        for(auto v=i;v;v/=26) key+=char('a'+v%26);
+        for (int n=0;n<2;++n) q.confirm(key,"学",f,SIZE_MAX,n);
+    }
+    assert(q.isPinned("shijian","事件") && lex.lookup("xt",&q).front()=="XTASTE");
+    assert(p.restore(q.snapshot()) && p.snapshot()==q.snapshot());
+    p.clear();
+    assert(p.size()==0 && p.snapshot()=="PYA1 1\nEND 0\n");
+    std::cout<<"Legacy, pins, removal, pause, shortcuts and capacity checks passed\n";
+}
