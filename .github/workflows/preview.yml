@@ -45,3 +45,16 @@ jobs:
         run: |
           g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all Core/Engine.cpp Core/Personal.cpp Core/Bridge.cpp Tests/CoreTests.cpp -o build/sanitized
           ./build/sanitized
+  registration-27:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify macOS 27 input source discovery without enabling or selecting it
+        run: |
+          sw_vers
+          make app
+          bash Tools/installer.sh
+          bash Tests/restart.sh
