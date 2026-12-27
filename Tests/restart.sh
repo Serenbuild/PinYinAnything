@@ -12,5 +12,10 @@ ln -s "$root/Data" "$tmp/Data"
   test "$(stat -f %Lp fixture.v1)" = 600
   ./check reload
   ./check cleared
+  ./check manage
+  test "$(stat -f %Lp Exchange)" = 700
+  test "$(stat -f %Lp Exchange/*.pya)" = 600
+  ./check verify
+  ./check rollback
 )
-echo "Three-process personal dictionary check passed"
+echo "Six-process dictionary migration, backup and rollback checks passed"

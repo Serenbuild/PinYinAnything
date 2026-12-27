@@ -9,6 +9,21 @@ final class Engine {
     }
     deinit { pya_destroy(handle) }
     var fuzzy = false { didSet { pya_set_fuzzy(handle, fuzzy) } }
+    var paused: Bool { pya_paused(handle) }
+    func stage(_ action: Int32, key: String, text: String) -> Bool {
+        guard !key.utf8.contains(0), !text.utf8.contains(0) else { return false }
+        return pya_stage_edit(handle, action, key, text)
+    }
+    func stageArchive(_ bytes: Data) -> Bool {
+        bytes.withUnsafeBytes { ptr in
+            pya_stage_import(handle, ptr.bindMemory(to: UInt8.self).baseAddress, ptr.count)
+        }
+    }
+    func staged() -> Data? {
+        guard let bytes = pya_staged_snapshot(handle) else { return nil }
+        return Data(bytes: bytes, count: strlen(bytes))
+    }
+    func finishEdit(_ commit: Bool) { pya_finish_edit(handle, commit) }
     var count: Int { Int(pya_size(handle)) }
     var enabled: Bool {
         get { pya_enabled(handle) }

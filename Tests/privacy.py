@@ -19,7 +19,7 @@ for name in ['Core','Mac']:
             source=f.read_text()
             if f!=Path('Mac/Store.swift') and re.search(r'FileManager|\bwrite\s*\(|Data\(contentsOf:|writeToURL:|writeToFile:|dataWithContentsOfURL:|URLWithString:',source):
                 raise SystemExit(f'Unexpected storage API in {f}')
-            if f==Path('Mac/Store.swift') and ('try bytes.write(to: file, options: .atomic)' not in source or source.count('.write(')!=1):
+            if f==Path('Mac/Store.swift') and ('try bytes.write(to: temp, options: .atomic)' not in source or 'Darwin.rename(temp.path, file.path)' not in source or source.count('.write(')!=1):
                 raise SystemExit('Unexpected personal storage path')
             if blocked.search(source): raise SystemExit(f'Check API use in {f}')
 print('Sandbox allowlist and source checks passed')
