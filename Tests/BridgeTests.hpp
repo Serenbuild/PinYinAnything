@@ -56,6 +56,10 @@ inline void testBridge() {
     pya_reset(s);
     type("v0");
     assert(std::string(pya_commit(s))=="v0" && !pya_learnable(s));
+    pya_reset(s);
+    type("nihoa ");
+    assert(std::string(pya_commit(s))=="你好" && !pya_learnable(s));
+    assert(!pya_confirm(s,e,-1,2));
     pya_release(s);
     pya_release(other);
     pya_destroy(e);

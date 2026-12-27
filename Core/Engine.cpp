@@ -80,13 +80,15 @@ void Lexicon::read(const std::string& file, bool words) {
         if (first || (words != !cuts.empty())) throw std::runtime_error("Invalid boundary");
         longest_ = std::max(longest_,key.size());
         full_[key].push_back({text,weight,cuts});
+        if (words) spelling_.add(key,text,weight);
         if (words) initials_[initials].push_back({text,weight,{}});
         ++rows;
     }
     if (!input.eof() || !rows) throw std::runtime_error("Missing dictionary");
 }
 
-Choices Lexicon::lookup(const std::string& raw,const Personal* personal) const {
+Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices* suggested) const {
+    if (suggested) suggested->clear();
     if (raw.empty() || raw.size()>limit) return {};
     std::string key;
     std::vector<std::size_t> cuts;
@@ -171,6 +173,16 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal) const {
             }
         }
         if (personal) personal->rank(key,result);
+        // Keep direct, shortcut and learned candidates stable. A composed
+        // sentence retains its first position when there is a plausible typo.
+        if (direct.empty() && extra==extras_.end() && !(personal && personal->find(key))) {
+            auto pos=std::min<std::size_t>(1,result.size());
+            for (const auto& word:spelling_.suggest(key)) {
+                if (std::find(result.begin(),result.end(),word)!=result.end()) continue;
+                result.insert(result.begin()+pos++,word);
+                if (suggested) suggested->push_back(word);
+            }
+        }
     }
     return result;
 }
@@ -181,6 +193,7 @@ void Session::clear() {
     std::fill(raw_.begin(),raw_.end(),'\0');
     raw_.clear();
     choices_.clear();
+    suggested_.clear();
     offset_=0;
 }
 void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
@@ -188,7 +201,7 @@ void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
     // Moving offers a prefix. Editing immediately restores whole-string lookup.
     selectionLength_=moved && cursor_ ? cursor_ : raw_.size();
     if (selectionLength_<raw_.size() && raw_[selectionLength_-1]=='\'') --selectionLength_;
-    choices_=lex.lookup(raw_.substr(0,selectionLength_),personal);
+    choices_=lex.lookup(raw_.substr(0,selectionLength_),personal,&suggested_);
 }
 Result Session::select(std::string text,const Lexicon& lex,const Personal* personal) {
     if (selectionLength_==raw_.size()) return finish(std::move(text));
@@ -279,7 +292,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             // No such candidate. Do not discard a space or a version digit.
             return literal(c,digit);
         }
-        if ((c=='.' || c==':') && (choices_.empty() || latin || raw_=="www" ||
+        if ((c=='.' || c==':') && (choices_.empty() || suggested(offset_) || latin || raw_=="www" ||
                                    raw_=="localhost" || raw_=="http" || raw_=="https"))
             return literal(c,true);
     }
@@ -297,7 +310,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
     }
     if (punct) {
         if (raw_.empty()) return finish(punct);
-        if (!choices_.empty()) return select(choices_[offset_]+punct,lex,personal);
+        if (!choices_.empty() && !suggested(offset_)) return select(choices_[offset_]+punct,lex,personal);
         return literal(c,false);
     }
     if (!raw_.empty() && printable) return literal(c,true);

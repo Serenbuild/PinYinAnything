@@ -1,5 +1,6 @@
 #pragma once
 #include "Keys.h"
+#include "Spelling.hpp"
 #include "Personal.hpp"
 #include <cstddef>
 #include <string>
@@ -19,12 +20,14 @@ class Lexicon {
     };
     using Index = std::unordered_map<std::string, std::vector<Entry>>;
     Index full_, initials_;
+    Spelling spelling_;
     std::unordered_map<std::string,Choices> extras_;
     std::size_t longest_ = 0;
     void read(const std::string& file, bool words);
 public:
     explicit Lexicon(const std::string& dir);
-    Choices lookup(const std::string& raw,const Personal* personal=nullptr) const;
+    Choices lookup(const std::string& raw,const Personal* personal=nullptr,
+                   Choices* suggested=nullptr) const;
 };
 
 struct Result {
@@ -37,7 +40,7 @@ class Session {
     Context context_ = Context::none;
     Result literal(char suffix, bool more);
     std::string raw_;
-    Choices choices_;
+    Choices choices_, suggested_;
     std::size_t offset_ = 0;
     std::size_t cursor_=0, selectionLength_=0;
     void refresh(const Lexicon& lex,const Personal* personal,bool moved=false);
@@ -47,6 +50,10 @@ public:
     void clear();
     const auto& raw() const { return raw_; }
     const auto& choices() const { return choices_; }
+    bool suggested(std::size_t index) const {
+        return index<choices_.size() &&
+            std::find(suggested_.begin(),suggested_.end(),choices_[index])!=suggested_.end();
+    }
     std::size_t offset() const { return offset_; }
     std::size_t cursor() const { return cursor_; }
     std::size_t selectionLength() const { return selectionLength_; }

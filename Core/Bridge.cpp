@@ -61,7 +61,8 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
         s->reading.clear();
         s->output.clear();
         if (key>127) { pya_reset(s); return false; }
-        if (e->personal.enabled() && (key==' ' || (key>='1' && key<='5')))
+        if (e->personal.enabled() && (key==' ' || (key>='1' && key<='5')) &&
+            !s->input.suggested(s->input.offset()+(key==' '?0:key-'1')))
             s->reading=s->input.raw().substr(0,s->input.selectionLength());
         auto result=s->input.key(char(key),e->lex,&e->personal);
         s->output=std::move(result.commit);

@@ -1,3 +1,4 @@
+#include "SpellingTests.hpp"
 #include "InputTests.hpp"
 #include "Baseline.hpp"
 #include "BridgeTests.hpp"
@@ -16,6 +17,7 @@ int main() {
     testPersonal(lex);
     testBridge();
     testInput(lex);
+    testSpelling(lex);
     if (!testBaseline(lex)) return 1;
     const std::pair<std::string,std::string> examples[]={
         {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
