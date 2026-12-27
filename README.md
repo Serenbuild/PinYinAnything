@@ -1,6 +1,6 @@
 # PinYinAnything
 
-面向 macOS 的离线中文拼音输入法 · 0.5.0 开发预览
+面向 macOS 的离线中文拼音输入法 · 0.6.0 开发预览
 
 自研 C++17 拼音引擎，使用 Swift + AppKit 接入 Apple InputMethodKit。没有第三方输入引擎、在线服务或自动更新。支持 Mac 本地学习、Shift 切换中英文、开发与 AI 术语、表情和符号。目标平台为 macOS 13 及以上，优先验证 Apple Silicon。
 
@@ -35,7 +35,7 @@ Swift 负责输入事件、候选窗、模式切换与本地词库读写，通�
 
 - 数字后的句点和冒号使用半角，例如 `3.14` 和 `127.0.0.1:8080`。可连续输入 `v0.3.0`、`gpt-4`、`github.com`、`https://example.org`。输入 `nihao.` 仍得到「你好。」。
 - 大写字母起头、英文候选后接句点、网址协议、无效数字选词等会进入原文输入。后续可打印 ASCII 直接通过，空格、逗号、分号或结束操作会退出。无候选时按空格保留原文和空格。超过 64 个拼音字符时转为原文。
-- 识别有边界。有效数字选词优先（如 `ai2` 选 AI），与拼音重合的域名可能被当成中文。输入这类网址、账号或代码时可先按 Shift 切到英文。
+- 识别有边界。有效数字选词优先（如 `ai2` 选 AI，`api2` 也会选第二项），与拼音重合的裸域名如 `baidu.com` 可能被当成中文，完整的 `https://baidu.com` 可以透传。输入这类网址、账号或代码时可先按 Shift 切到英文。
 
 ## 拼音、快捷词与符号
 
@@ -75,13 +75,14 @@ Swift 负责输入事件、候选窗、模式切换与本地词库读写，通�
 
 ## 数据与限制
 
-Data/hanzi.tsv 由 Unicode 15.1 Unihan 的 kMandarin、kTGHZ2013、kHanyuPinlu 字段筛选、去声调和调整权重生成，保留 Unicode 许可。Data/words.tsv 是手工整理的起步词表。Data/technical.tsv 和 Data/extras.tsv 提供更多行业词、常用词及快捷候选。整句按词组和字频组合，拼写辅助只覆盖内置词组。不能保证长句首选准确。
+Data/hanzi.tsv 由 Unicode 15.1 Unihan 的 kMandarin、kTGHZ2013、kHanyuPinlu 字段筛选、去声调和调整权重生成，保留 Unicode 许可。Data/words.tsv 是手工整理的起步词表。Data/technical.tsv 和 Data/extras.tsv 提供更多行业词、常用词及快捷候选。Data/context.tsv 是项目手写的短语搭配样本。运行时统计相邻词的出现次数，在拼音切分时为常见搭配加分。只使用当前组合的候选路径，不读取宿主正文或保存前文。例子包括「明天上午九点开会」「预订酒店」「我们先去西安」。词组覆盖有限，不能保证长句首选准确。
 
 本项目代码使用 Apache 2.0 许可证。数据许可见 [UNICODE-LICENSE.txt](Data/UNICODE-LICENSE.txt)。
 
 ## 验证方式
 
-- `make test` 复测 40 组基线、数字和网址、拼音编辑、分段选词、候选排序、会话隔离、翻页、取消、无效输入和固定随机按键测试，再检查词库格式与源码中列出的敏感 API。
+- `make test` 复测 40 组基线、48 组整句上屏、拼写辅助、数字和网址、拼音编辑、分段选词、候选排序、会话隔离、翻页、取消、无效输入和固定随机按键测试，再检查词库格式与源码中列出的敏感 API。
+- `PYA_BENCH=1 make test` 另测引擎延迟，在内置词组上合成换位、漏键、重键和邻键，按类型报告前五命中数。这衡量已知词组覆盖，不代表真实打字准确率。
 - `make app` 在 Mac 上额外验证临时签名、签名后的沙盒权限白名单、应用内词库、输入控制器类和独立临时目录中的个人词库读写与清空。生成 DMG 用 `make dmg`。构建不下载第三方依赖。
 - Mac CI 还用 `bash Tests/restart.sh` 在独立临时目录运行三个进程，验证学习、重启恢复和清空后的排序。
 - Linux CI 用 `bash Tests/trace.sh` 跟踪合成按键测试的套接字及文件操作，另跑 AddressSanitizer 和 UndefinedBehaviorSanitizer。只覆盖引擎测试执行的路径，Mac 的本地词库写入由应用自检单独测试。

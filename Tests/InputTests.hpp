@@ -19,7 +19,8 @@ inline void testInput(const pya::Lexicon& lex) {
         }
     };
     for (auto raw:{"3.14","127.0.0.1:8080","10:30","v0.3.0","v2","gpt4","gpt-4",
-                  "github.com","github.com/org/test?a=1&b=2","https://example.org:8080/a?q=2",
+                  "github.com","nihoa.com","xqpingshen.org","app.swift","chatgpt.com",
+                  "qwen3.8","user.name@example.com","github.com/org/test?a=1&b=2","https://example.org:8080/a?q=2",
                   "user@example.com","localhost:8080","Qwen3.8","zzzz ","zzzz!","nihao9",
                   "zzzz4","nihao/","nihaoA","v0.4.0 "}) check(raw,raw);
     check(std::string(90,'q'),std::string(90,'q'));
