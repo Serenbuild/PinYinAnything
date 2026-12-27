@@ -57,6 +57,9 @@ class Session {
     Result finish(std::string text);
 public:
     void clear();
+    std::string reading() const { return raw_.substr(0,selectionLength_); }
+    void reload(const Lexicon& lex,const Personal* personal);
+    Result pick(std::size_t index,const Lexicon& lex,const Personal* personal);
     const auto& raw() const { return raw_; }
     const auto& choices() const { return choices_; }
     bool suggested(std::size_t index) const {

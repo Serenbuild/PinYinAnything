@@ -1,4 +1,7 @@
 #pragma once
+#include <algorithm>
+#include <iostream>
+#include <vector>
 #include "../Core/Bridge.h"
 #include <cassert>
 #include <string>
@@ -95,4 +98,107 @@ inline void testBridge() {
     pya_release(s);
     pya_release(other);
     pya_destroy(e);
+}
+
+inline void testCandidateEdits() {
+    auto e=pya_create("Data");
+    auto s=pya_session(), other=pya_session();
+    assert(e && s && other);
+    auto type=[&](const std::string& keys) {
+        for (auto key:keys) assert(pya_press(s,e,key));
+    };
+    auto list=[&]() {
+        std::vector<std::string> values;
+        for (int i=0;i<pya_count(s);++i) values.emplace_back(pya_candidate(s,i));
+        return values;
+    };
+    auto edit=[&](int from,int to) {
+        assert(pya_stage_candidate(s,e,from,to) && pya_staged_snapshot(e));
+        pya_finish_edit(e,true);
+        assert(pya_refresh(s,e) && !*pya_commit(s));
+    };
+    for (char key:std::string("shi")) assert(pya_press(other,e,key));
+    type("shi");
+    auto initial=list();
+    assert(initial.size()>10 && !pya_customized(s,e));
+    for (auto i:{-3,1,5,50}) assert(!pya_stage_candidate(s,e,1,i));
+    assert(pya_stage_candidate(s,e,4,0));
+    pya_finish_edit(e,false);
+    assert(list()==initial && !pya_customized(s,e) && !pya_refresh(s,e));
+    edit(4,0);
+    assert(!pya_pick(other,e,0) && !pya_stage_candidate(other,e,0,1));
+    auto expected=initial;
+    std::rotate(expected.begin(),expected.begin()+4,expected.begin()+5);
+    assert(list()==expected && pya_customized(s,e));
+    edit(1,3);
+    std::rotate(expected.begin()+1,expected.begin()+2,expected.begin()+4);
+    assert(list()==expected);
+    edit(2,PYA_HIDE);
+    expected.erase(expected.begin()+2);
+    assert(list()==expected);
+    type("=");
+    edit(1,0);
+    std::swap(expected[5],expected[6]);
+    assert(pya_offset(s)==5 && list()==expected);
+    auto snapshot=std::string(pya_snapshot(e));
+    assert(snapshot.find("PYA3 ")==0);
+    pya_clear(e);
+    assert(pya_restore(e,reinterpret_cast<const uint8_t*>(snapshot.data()),snapshot.size()));
+    type("shi");
+    assert(list()==expected && pya_pick(s,e,0) && std::string(pya_commit(s))==expected[0]);
+    for (int n=0;n<3;++n) {
+        type("shi");
+        assert(list()==expected && pya_pick(s,e,2));
+        pya_confirm(s,e,-1,n);
+    }
+    type("shi");
+    assert(list()==expected);
+    pya_enable(e,false);
+    type("shi");
+    assert(list()==initial && !pya_stage_candidate(s,e,0,1));
+    pya_enable(e,true);
+    pya_clear(e);
+    type("shijianshijie");
+    type(std::string(6,PYA_KEY_LEFT));
+    edit(1,0);
+    assert(pya_selection_length(s)==7 && pya_cursor(s)==7 && pya_pick(s,e,0));
+    assert(std::string(pya_commit(s))=="事件" && std::string(pya_raw(s))=="shijie");
+    type(" ");
+    assert(std::string(pya_commit(s))=="世界");
+    type("shijian");
+    edit(0,PYA_RESET_ORDER);
+    assert(!pya_customized(s,e) && list().front()=="时间");
+    pya_reset(s);
+    type("emoji=");
+    edit(4,1);
+    edit(2,PYA_HIDE);
+    auto moved=list();
+    pya_reset(s);
+    type("emoji");
+    assert(list()==moved);
+    pya_reset(s);
+    type("api");
+    assert(pya_pick(s,e,0) && std::string(pya_commit(s))=="API");
+    assert(pya_stage_edit(e,PYA_ADD,"pr","Private Example"));
+    pya_finish_edit(e,true);
+    type("pr");
+    assert(list().front()=="Private Example");
+    edit(0,PYA_HIDE);
+    assert(std::string(pya_snapshot(e)).find("Private Example")==std::string::npos);
+    pya_clear(e);
+    type("nihoa");
+    assert(pya_suggested(s,0));
+    edit(0,PYA_HIDE);
+    for (auto& word:list()) assert(word!="你好");
+    edit(0,PYA_RESET_ORDER);
+    assert(pya_suggested(s,0) && pya_pick(s,e,0) && !pya_learnable(s));
+    for (std::string bad:{"@shi\t是\t0\n@shi\t事\t0","@shi\t是\t-2","@shi\t是\t8192",
+                          "@shi\t是\t-1\n@shi\t是\t-1","@./\t是\t1","@shi\t\t0"}) {
+        auto bytes="PYA3 1 0\n"+bad+"\nEND 0\n";
+        assert(!pya_restore(e,reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size()));
+    }
+    pya_release(s);
+    pya_release(other);
+    pya_destroy(e);
+    std::cout<<"Candidate moves, hides, reset, stale clients and mouse selection passed\n";
 }

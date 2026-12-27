@@ -64,6 +64,8 @@ bool Personal::add(const std::string& key,const std::string& text) {
     if (manual>=manualLimit || !phrase(key,text) || !words[key].emplace(text,0).second)
         return false;
     ++manual; ++count;
+    dropPosition(key,text);
+    clearOrder(key);
     pins[key]=text;
     invalidate();
     return true;
@@ -71,6 +73,7 @@ bool Personal::add(const std::string& key,const std::string& text) {
 bool Personal::pin(const std::string& key,const std::string& text) {
     auto i=words.find(key);
     if (i==words.end() || !i->second.count(text)) return false;
+    clearOrder(key);
     pins[key]=text;
     invalidate();
     return true;
@@ -86,6 +89,7 @@ bool Personal::erase(const std::string& key,const std::string& text) {
     if (i==words.end() || !i->second.count(text)) return false;
     if (isManual(key,text)) --manual;
     if (isPinned(key,text)) pins.erase(key);
+    dropPosition(key,text);
     i->second.erase(text);
     if (i->second.empty()) words.erase(i);
     --count;
@@ -96,6 +100,10 @@ bool Personal::erase(const std::string& key,const std::string& text) {
 bool Personal::note(const std::string& key,const std::string& word) {
     if (!valid(key,word)) return false;
     if (isManual(key,word)) return false;
+    if (auto prefs=positions.find(key); prefs!=positions.end()) {
+        auto it=prefs->second.find(word);
+        if (it!=prefs->second.end() && it->second<0) return false;
+    }
     auto bucket=find(key);
     bool known=bucket && bucket->count(word);
     if (!known) {
@@ -171,9 +179,99 @@ void Personal::rank(const std::string& key,std::vector<std::string>& choices) co
     }
 }
 
+namespace {
+bool reading(const std::string& key) {
+    return !key.empty() && key.size()<=64 && std::all_of(key.begin(),key.end(),[](char c) {
+        return (c>='a' && c<='z') || c=='\'' || (c>='A' && c<='Z') || (c>='0' && c<='9');
+    });
+}
+constexpr int maxSlot=8192;
+}
+
+void Personal::dropPosition(const std::string& key,const std::string& word) {
+    auto it=positions.find(key);
+    if (it==positions.end()) return;
+    it->second.erase(word);
+    if (it->second.empty()) positions.erase(it);
+}
+void Personal::clearOrder(const std::string& key) {
+    auto it=positions.find(key);
+    if (it==positions.end()) return;
+    auto& slots=it->second;
+    for (auto i=slots.begin();i!=slots.end();)
+        if (i->second>=0) i=slots.erase(i); else ++i;
+    if (slots.empty()) positions.erase(it);
+}
+bool Personal::withinBudget() const {
+    // Reserve enough room for a full learned and manual dictionary.
+    std::size_t bytes=0;
+    for (const auto& group:positions)
+        for (const auto& entry:group.second) {
+            bytes+=group.first.size()+entry.first.size()+8;
+            if (bytes>96*1024) return false;
+        }
+    return true;
+}
+void Personal::arrange(const std::string& key,std::vector<std::string>& choices) const {
+    if (!active || positions.empty()) return;
+    auto it=positions.find(key);
+    if (it==positions.end()) return;
+    // Reorder only candidates that still exist. Preference data cannot
+    // introduce text, or resurrect a removed phrase or disabled suggestion.
+    std::map<int,std::string> ordered;
+    auto& slots=it->second;
+    choices.erase(std::remove_if(choices.begin(),choices.end(),[&](const auto& word) {
+        auto pref=slots.find(word);
+        if (pref==slots.end()) return false;
+        if (pref->second>=0) ordered.emplace(pref->second,word);
+        return true;
+    }),choices.end());
+    for (const auto& [slot,word]:ordered)
+        choices.insert(choices.begin()+std::min(choices.size(),std::size_t(slot)),word);
+}
+bool Personal::customize(const std::string& key,const std::vector<std::string>& choices,
+                         std::size_t source,std::size_t target,std::size_t first,std::size_t width) {
+    if (!active || !reading(key) || first>=choices.size() || width>maxSlot ||
+        source==target || source<first || target<first) return false;
+    auto end=std::min(choices.size(),first+width);
+    if (source>=end || target>=end || end>maxSlot) return false;
+    std::vector<std::string> page(choices.begin()+first,choices.begin()+end);
+    auto word=page[source-first];
+    page.erase(page.begin()+(source-first));
+    page.insert(page.begin()+(target-first),word);
+    auto& slots=positions[key];
+    for (auto i=slots.begin();i!=slots.end();) {
+        if (i->second>=int(first) && i->second<int(end)) i=slots.erase(i);
+        else ++i;
+    }
+    for (std::size_t i=0;i<page.size();++i) {
+        if (!phrase("a",page[i])) return false;
+        slots[page[i]]=int(first+i);
+    }
+    if (first==0 && pins.count(key) && !isPinned(key,page.front())) pins.erase(key);
+    invalidate();
+    return withinBudget();
+}
+bool Personal::dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index) {
+    if (!active || !reading(key) || !phrase("a",word)) return false;
+    bool removed=erase(key,word);
+    if (!builtIn && !removed) return false;
+    dropPosition(key,word);
+    if (auto group=positions.find(key); group!=positions.end())
+        for (auto& entry:group->second) if (entry.second>int(index)) --entry.second;
+    if (builtIn) positions[key][word]=-1;
+    invalidate();
+    return withinBudget();
+}
+bool Personal::resetPositions(const std::string& key) {
+    if (!active || !positions.erase(key)) return false;
+    invalidate();
+    return true;
+}
+
 std::string Personal::snapshot() const {
-    const bool extended=stopped || manual || !pins.empty() || count>2048;
-    std::string out=extended?"PYA2 ":"PYA1 ";
+    const bool extended=!positions.empty() || stopped || manual || !pins.empty() || count>2048;
+    std::string out=!positions.empty()?"PYA3 ":extended?"PYA2 ":"PYA1 ";
     out+=active?"1":"0";
     if (extended) out+=stopped?" 1":" 0";
     out+="\n";
@@ -182,6 +280,8 @@ std::string Personal::snapshot() const {
         if (extended) out+=isPinned(b.first,e.first)?"\t1":"\t0";
         out+="\n";
     }
+    for (const auto& group:positions) for (const auto& e:group.second)
+        out+="@"+group.first+"\t"+e.first+"\t"+std::to_string(e.second)+"\n";
     return out+"END "+std::to_string(count)+"\n";
 }
 bool Personal::restore(const std::string& bytes) {
@@ -189,16 +289,18 @@ bool Personal::restore(const std::string& bytes) {
     std::istringstream f(bytes);
     std::string line;
     if (!std::getline(f,line)) return false;
-    bool extended=line.compare(0,5,"PYA2 ")==0;
+    bool current=line.compare(0,5,"PYA3 ")==0;
+    bool extended=current || line.compare(0,5,"PYA2 ")==0;
     if (!extended && line!="PYA1 0" && line!="PYA1 1") return false;
     if (extended && (line.size()!=8 || line[6]!=' ')) return false;
     Personal tmp;
     tmp.active=line[5]=='1';
     tmp.stopped=extended && line[7]=='1';
     tmp.generation=generation+1;
+    std::set<std::pair<std::string,int>> occupied;
     while (std::getline(f,line)) {
         if (line=="END "+std::to_string(tmp.count)) {
-            if (tmp.snapshot()!=bytes) return false;
+            if (!tmp.withinBudget() || tmp.snapshot()!=bytes) return false;
             *this=std::move(tmp);
             return true;
         }
@@ -206,7 +308,15 @@ bool Personal::restore(const std::string& bytes) {
         std::string key,word;
         int score=0,pin=0;
         if (!std::getline(row,key,'\t') || !std::getline(row,word,'\t') ||
-            !(row>>score) || (extended && !(row>>pin))) return false;
+            !(row>>score) || (extended && !(current && !key.empty() && key.front()=='@') && !(row>>pin))) return false;
+        if (current && !key.empty() && key.front()=='@') {
+            key.erase(0,1);
+            if (!reading(key) || !phrase("a",word) || score < -1 || score>=maxSlot ||
+                (score>=0 && !occupied.emplace(key,score).second) ||
+                (score<0 && tmp.words.count(key) && tmp.words.at(key).count(word)) ||
+                !tmp.positions[key].emplace(word,score).second) return false;
+            continue;
+        }
         if (score==0) {
             if (!extended || tmp.manual>=manualLimit || !phrase(key,word)) return false;
             ++tmp.manual;

@@ -258,6 +258,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
             }
         }
     }
+    if (personal) personal->arrange(raw,result);
     return result;
 }
 
@@ -276,6 +277,15 @@ void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
     selectionLength_=moved && cursor_ ? cursor_ : raw_.size();
     if (selectionLength_<raw_.size() && raw_[selectionLength_-1]=='\'') --selectionLength_;
     choices_=lex.lookup(raw_.substr(0,selectionLength_),personal,&suggested_);
+}
+void Session::reload(const Lexicon& lex,const Personal* personal) {
+    const auto page=offset_;
+    choices_=lex.lookup(reading(),personal,&suggested_);
+    offset_=choices_.empty()?0:std::min(page,((choices_.size()-1)/pageSize)*pageSize);
+}
+Result Session::pick(std::size_t index,const Lexicon& lex,const Personal* personal) {
+    if (index>=pageSize || offset_+index>=choices_.size()) return {false,{}};
+    return select(choices_[offset_+index],lex,personal);
 }
 Result Session::select(std::string text,const Lexicon& lex,const Personal* personal) {
     if (selectionLength_==raw_.size()) return finish(std::move(text));

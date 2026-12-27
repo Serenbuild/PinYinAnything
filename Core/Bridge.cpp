@@ -137,6 +137,69 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
         return result.handled;
     } catch (...) { pya_reset(s); return false; }
 }
+bool pya_customized(const PYASession* s,const PYAEngine* e) {
+    if (!s || !e || s->epoch!=e->epoch) return false;
+    try { return e->personal.customized(s->input.reading()); } catch (...) { return false; }
+}
+bool pya_stage_candidate(PYASession* s,PYAEngine* e,int source,int destination) {
+    if (!s || !e) return false;
+    e->staged.reset();
+    if (!e->personal.enabled() || s->epoch!=e->epoch || s->input.raw().empty()) return false;
+    try {
+        auto next=e->personal;
+        auto key=s->input.reading();
+        const auto& list=s->input.choices();
+        const auto start=s->input.offset();
+        if (destination==PYA_RESET_ORDER) {
+            if (!next.resetPositions(key)) return false;
+        } else {
+            if (source<0 || source>=int(pya::pageSize) || start+source>=list.size()) return false;
+            if (destination==PYA_HIDE) {
+                const auto& word=list[start+source];
+                // Forget private phrases completely. Only keep a hide rule
+                // if the independent dictionary could still offer this text.
+                auto ordinary=e->lex.lookup(key);
+                bool builtin=std::find(ordinary.begin(),ordinary.end(),word)!=ordinary.end();
+                auto personal=next.find(key);
+                if (!next.dismiss(key,word,builtin || !personal || !personal->count(word),start+source))
+                    return false;
+            } else if (destination<0 || destination>=int(pya::pageSize) ||
+                       !next.customize(key,list,start+source,start+destination,start,pya::pageSize))
+                return false;
+        }
+        e->staged=std::move(next);
+        return true;
+    } catch (...) { return false; }
+}
+// Called only by the editing controller, immediately after the disk commit.
+// Other sessions keep their old epoch and cannot submit stale candidates.
+bool pya_refresh(PYASession* s,PYAEngine* e) {
+    if (!s || !e || s->input.raw().empty() || s->epoch+1!=e->epoch) return false;
+    try {
+        s->input.reload(e->lex,&e->personal);
+        s->epoch=e->epoch;
+        s->previous={};
+        s->shift.cancel();
+        s->reading.clear();
+        s->output.clear();
+        return true;
+    } catch (...) { pya_reset(s); return false; }
+}
+bool pya_pick(PYASession* s,PYAEngine* e,int index) {
+    if (!s || !e || s->epoch!=e->epoch || index<0 || index>=int(pya::pageSize)) return false;
+    try {
+        s->shift.cancel();
+        s->reading.clear();
+        s->output.clear();
+        if (e->personal.learning() && !s->input.suggested(s->input.offset()+index))
+            s->reading=s->input.reading();
+        auto result=s->input.pick(index,e->lex,&e->personal);
+        s->output=std::move(result.commit);
+        if (e->personal.isManual(s->reading,s->output)) s->reading.clear();
+        if (!pya_learnable(s)) s->previous={};
+        return result.handled;
+    } catch (...) { pya_reset(s); return false; }
+}
 const char* pya_raw(const PYASession* s) { return s?s->input.raw().c_str():""; }
 int pya_cursor(const PYASession* s) { return s?int(s->input.cursor()):0; }
 int pya_selection_length(const PYASession* s) { return s?int(s->input.selectionLength()):0; }

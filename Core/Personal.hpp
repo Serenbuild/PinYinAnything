@@ -39,6 +39,11 @@ class Personal {
     using Table=std::map<std::string,std::map<std::string,int>>;
     // Zero weight denotes an explicit phrase. Positive scores are learned.
     Table words;
+    // Only user edits are stored. A negative position hides a built-in result.
+    Table positions;
+    void dropPosition(const std::string& key,const std::string& word);
+    void clearOrder(const std::string& key);
+    bool withinBudget() const;
     std::map<std::string,std::string> pins;
     std::size_t manual=0;
     bool stopped=false;
@@ -50,6 +55,12 @@ class Personal {
     bool note(const std::string& key,const std::string& word);
 public:
     static constexpr std::size_t capacity=4096, manualLimit=512, byteLimit=524288;
+    void arrange(const std::string& key,std::vector<std::string>& choices) const;
+    bool customize(const std::string& key,const std::vector<std::string>& choices,
+                   std::size_t source,std::size_t target,std::size_t first,std::size_t width);
+    bool dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index);
+    bool resetPositions(const std::string& key);
+    bool customized(const std::string& key) const { return active && positions.count(key); }
     bool paused() const { return stopped; }
     bool learning() const { return active && !stopped; }
     void pause(bool value) { stopped=value; invalidate(); }
@@ -63,7 +74,7 @@ public:
     bool enabled() const { return active; }
     std::size_t size() const { return count; }
     void enable(bool value) { active=value; invalidate(); }
-    void clear() { words.clear(); pins.clear(); count=manual=0; invalidate(); }
+    void clear() { words.clear(); pins.clear(); positions.clear(); count=manual=0; invalidate(); }
     // The caller supplies confirmed selections only. No document text is read.
     bool confirm(const std::string& key,const std::string& word,Fragment& last,
                  std::size_t caret,double time);

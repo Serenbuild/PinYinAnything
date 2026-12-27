@@ -40,6 +40,12 @@ void pya_reset(PYASession*);
 bool pya_shift(PYASession*, int key, bool down, bool other, double time);
 void pya_cancel_shift(PYASession*);
 bool pya_press(PYASession*, PYAEngine*, uint8_t);
+#define PYA_HIDE -1
+#define PYA_RESET_ORDER -2
+bool pya_customized(const PYASession*, const PYAEngine*);
+bool pya_stage_candidate(PYASession*, PYAEngine*, int source, int destination);
+bool pya_refresh(PYASession*, PYAEngine*);
+bool pya_pick(PYASession*, PYAEngine*, int index);
 const char* pya_raw(const PYASession*);
 int pya_cursor(const PYASession*);
 int pya_selection_length(const PYASession*);
