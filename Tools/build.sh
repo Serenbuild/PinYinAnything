@@ -13,7 +13,7 @@ cp Mac/Info.plist "$app/Contents/"
 cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 xcrun swift Tools/Icon.swift "$res/PinTemplate.tiff"
-bash Tools/compile.sh "$bin" Mac/Application.swift Mac/InputController.swift Mac/Panel.swift
+bash Tools/compile.sh "$bin" Mac/Application.swift Mac/InputController.swift Mac/Panel.swift Mac/DictionaryPanel.swift
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
 rm -f build/signed.plist

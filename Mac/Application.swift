@@ -6,6 +6,7 @@ final class Runtime {
     let engine: Engine
     let store: PersonalStore
     var english = false
+    var dictionaryPanel: DictionaryPanel?
     init(_ engine: Engine) {
         self.engine = engine
         store = PersonalStore(engine)

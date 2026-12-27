@@ -42,9 +42,14 @@ final class InputController: IMKInputController {
         let fuzzy = menu.addItem(withTitle: "模糊音", action: #selector(changeFuzzy(_:)), keyEquivalent: "")
         fuzzy.state = runtime.engine.fuzzy ? .on : .off
         let failed = runtime.store.failed
-        let item = menu.addItem(withTitle: failed ? "个人词库不可用" : "使用并学习个人词库",
+        let item = menu.addItem(withTitle: failed ? "个人词库不可用" : "使用个人词库",
                                 action: failed ? nil : #selector(changeLearning(_:)), keyEquivalent: "")
         item.state = runtime.engine.enabled ? .on : .off
+        if runtime.store.available {
+            let pause = menu.addItem(withTitle: "暂停学习", action: #selector(pauseLearning(_:)), keyEquivalent: "")
+            pause.state = runtime.engine.paused ? .on : .off
+            menu.addItem(withTitle: "管理个人词库…", action: #selector(manageWords(_:)), keyEquivalent: "")
+        }
         let clear = failed ? "重置本地词库…" : "清空个人词库… (\(runtime.engine.count))"
         menu.addItem(withTitle: clear, action: #selector(erasePersonal(_:)), keyEquivalent: "")
         return menu
@@ -56,9 +61,26 @@ final class InputController: IMKInputController {
         else { NSSound.beep() }
     }
 
+    @objc private func manageWords(_ sender: Any?) {
+        guard let runtime = Runtime.shared, runtime.store.available else { return }
+        reset()
+        if runtime.dictionaryPanel == nil {
+            runtime.dictionaryPanel = DictionaryPanel(engine: runtime.engine, store: runtime.store)
+        }
+        runtime.dictionaryPanel?.present()
+    }
+
+    @objc private func pauseLearning(_ sender: Any?) {
+        guard let runtime = Runtime.shared else { return }
+        reset()
+        if runtime.store.edit(PYA_PAUSE) == nil { NSSound.beep() }
+    }
+
     @objc private func changeLearning(_ sender: Any?) {
         guard let runtime = Runtime.shared, !runtime.store.failed else { return }
         reset()
+        runtime.dictionaryPanel?.close()
+        runtime.dictionaryPanel = nil
         runtime.engine.enabled.toggle()
         runtime.store.persistNow()
     }
@@ -68,11 +90,13 @@ final class InputController: IMKInputController {
         reset()
         let alert = NSAlert()
         alert.messageText = "清空这台 Mac 上的个人词库？"
-        alert.informativeText = "已学词语和选词偏好将被删除，内置词库会保留。此操作无法撤销。"
+        alert.informativeText = "已学词语、自定义短语和置顶偏好将被删除，内置词库和导出的备份会保留。此操作无法撤销。"
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "清空").hasDestructiveAction = true
         alert.window.level = .popUpMenu
         guard alert.runModal() == .alertSecondButtonReturn else { return }
+        runtime.dictionaryPanel?.close()
+        runtime.dictionaryPanel = nil
         runtime.engine.clear()
         runtime.store.persistNow()
         if runtime.store.failed {

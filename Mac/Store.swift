@@ -154,6 +154,10 @@ enum WordFile {
         guard let file = try? location(testing: true) else { return false }
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         guard load(file, into: engine), engine.count == 0 else { return false }
+        let isolated = PersonalStore(engine, fixture: file)
+        guard isolated.edit(PYA_ADD, key: "pr", text: "Pull Request") != nil,
+              let url = isolated.exportBackup(), let preview = isolated.preview(url),
+              preview.before == preview.after else { return false }
         let fixture = Data("PYA1 1\nshijian\t事件\t2\nEND 1\n".utf8)
         guard save(fixture, to: file), load(file, into: engine),
               engine.snapshot() == fixture, engine.count == 1 else { return false }

@@ -15,6 +15,9 @@ inline void testManage(const pya::Lexicon& lex) {
     assert(lex.lookup("pr",&p).front()=="Pull Request");
     assert(lex.lookup("llm",&p).front()=="本地 LLM 推理 🚀");
     assert(lex.lookup("shijian",&p).front()=="事件");
+    assert(p.unpin("llm","本地 LLM 推理 🚀"));
+    auto list=lex.lookup("llm",&p);
+    assert(list.size()>1 && list[0]=="LLM" && list[1]=="本地 LLM 推理 🚀");
     assert(p.pin("shijian","实践") && lex.lookup("shijian",&p).front()=="实践");
     assert(p.unpin("shijian","实践") && !p.unpin("shijian","实践"));
     assert(p.erase("shijian","实践") && !p.erase("shijian","实践"));
@@ -59,6 +62,13 @@ inline void testManage(const pya::Lexicon& lex) {
     }
     assert(q.isPinned("shijian","事件") && lex.lookup("xt",&q).front()=="XTASTE");
     assert(p.restore(q.snapshot()) && p.snapshot()==q.snapshot());
+    Personal full;
+    for (std::size_t i=0;i<Personal::manualLimit;++i)
+        assert(full.add("same","Shortcut "+std::to_string(i)));
+    assert(!full.add("same","overflow") && full.size()==Personal::manualLimit);
+    assert(full.erase("same","Shortcut 0") && full.add("same","replacement"));
+    assert(lex.lookup("same",&full).front()=="replacement");
+    assert(p.restore(full.snapshot()));
     p.clear();
     assert(p.size()==0 && p.snapshot()=="PYA1 1\nEND 0\n");
     std::cout<<"Legacy, pins, removal, pause, shortcuts and capacity checks passed\n";

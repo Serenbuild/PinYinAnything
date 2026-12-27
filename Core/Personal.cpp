@@ -151,12 +151,18 @@ void Personal::rank(const std::string& key,std::vector<std::string>& choices) co
     if (!bucket) return;
     std::vector<std::pair<int,std::string>> sorted;
     for (const auto& e:*bucket) {
-        int priority=isPinned(key,e.first)?17:e.second==0?16:e.second;
+        int priority=isPinned(key,e.first)?16:e.second;
         sorted.emplace_back(-priority,e.first);
     }
     std::sort(sorted.begin(),sorted.end());
     std::size_t pos=0;
     for (auto& e:sorted) {
+        // Unpinned manual entries follow learned preferences and leave
+        // the default first choice intact whenever it already exists.
+        if (e.first==0 && pos==0 && !choices.empty()) {
+            ++pos;
+            if (choices.front()==e.second) continue;
+        }
         auto start=choices.begin()+pos;
         auto it=std::find(start,choices.end(),e.second);
         if (it==choices.end()) choices.insert(start,e.second);

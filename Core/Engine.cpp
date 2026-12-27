@@ -275,7 +275,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         }
         // Custom expansions require intentional selection. Never expand a
         // private phrase just because a URL or a sentence contains its code.
-        if (personal && offset_<choices_.size() && personal->isManual(
+        if (personal && personal->enabled() && offset_<choices_.size() && personal->isManual(
                 raw_.substr(0,selectionLength_),choices_[offset_]) &&
             (c=='.' || c==':' || c==',' || c=='!' || c=='?' || c==';' || c=='(' || c==')' || c=='\\'))
             return literal(c,c=='.' || c==':');
