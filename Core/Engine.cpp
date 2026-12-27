@@ -7,10 +7,26 @@
 
 namespace pya {
 namespace {
-struct Path { int score; std::string text; };
+struct Path {
+    int score;
+    std::string text;
+    bool endsLatin=false;
+
+    Path append(const std::string& value,int delta,bool latin=false) const {
+        if (text.empty() || (!endsLatin && !latin)) return {score+delta,text+value,latin};
+        return {score+delta,text+" "+value,latin};
+    }
+};
 using Paths = std::vector<Path>;
 constexpr std::size_t beam = 8;
 bool letter(char c) { return c >= 'a' && c <= 'z'; }
+bool capital(char c) { return c>='A' && c<='Z'; }
+bool numeric(char c) { return c>='0' && c<='9'; }
+bool namedSegment(const std::string& raw,std::size_t cursor) {
+    if (!cursor) return false;
+    auto start=raw.rfind('\'',cursor-1);
+    return start!=std::string::npos && start+1<cursor && capital(raw[start+1]);
+}
 void trim(Paths& list, std::size_t count) {
     std::stable_sort(list.begin(), list.end(), [](const Path& a, const Path& b) {
         return a.score > b.score;
@@ -42,6 +58,16 @@ Lexicon::Lexicon(const std::string& dir) : context_(dir+"/context.tsv") {
         }
     }
     if (!extras.eof() || extras_.empty()) throw std::runtime_error("Missing shortcuts");
+    // Index only canonical Latin shortcuts. Keep ambiguous syllables (ai, ci)
+    // and punctuation/emoji out of ordinary Chinese segmentation.
+    for (const auto& [key,values]:extras_) {
+        if (values.empty() || full_.count(key)) continue;
+        const auto& word=values.front();
+        if (word.empty() || !(letter(word.front()) || capital(word.front())) ||
+            !std::all_of(word.begin(),word.end(),[](unsigned char c){return c>=32 && c<127;})) continue;
+        terms_.emplace(key,word);
+        longest_=std::max(longest_,key.size());
+    }
     for (auto index : {&full_, &initials_}) {
         for (auto& pair : *index) {
             auto& entries = pair.second;
@@ -92,10 +118,14 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
     if (raw.empty() || raw.size()>limit) return {};
     std::string key;
     std::vector<std::size_t> cuts;
+    bool named=false;
     for (char c: raw) {
-        if (letter(c)) key+=c;
-        else if (c=='\'' && !key.empty() && (cuts.empty() || cuts.back()!=key.size()))
+        if (capital(c) && !cuts.empty() && cuts.back()==key.size()) named=true;
+        if (letter(c) || (named && (capital(c) || numeric(c)))) key+=c;
+        else if (c=='\'' && !key.empty() && (cuts.empty() || cuts.back()!=key.size())) {
             cuts.push_back(key.size());
+            named=false;
+        }
         else return {};
     }
     if (key.empty() || (!cuts.empty() && cuts.back()==key.size())) return {};
@@ -109,14 +139,32 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
         auto& src=paths[i];
         if (src.empty()) continue;
         trim(src,beam);
+        // A capital after a separator starts an explicitly spelled identifier.
+        // Never expand a personal shortcut as a substring of a composition.
+        if (capital(key[i])) {
+            auto next=std::upper_bound(cuts.begin(),cuts.end(),i);
+            auto end=next==cuts.end()?n:*next;
+            auto word=key.substr(i,end-i);
+            for (const auto& prev:src) paths[end].push_back(prev.append(word,0,true));
+            continue;
+        }
         for (std::size_t end=i+1; end<=std::min(i+longest_,n); ++end) {
+            if (capital(key[end-1])) break;
             const auto segment=key.substr(i,end-i);
+            if (segment.size()>=2 && (i || end<n)) {
+                auto term=terms_.find(segment);
+                if (term!=terms_.end() && std::none_of(cuts.begin(),cuts.end(),
+                    [=](auto cut){ return i<cut && cut<end; })) {
+                    for (const auto& prev:src)
+                        paths[end].push_back(prev.append(term->second,-40,true));
+                }
+            }
             if (personal && cuts.empty() && !(i==0 && end==n)) {
                 if (const auto* learned=personal->find(segment)) {
                     for (const auto& term:*learned) {
                         if (!term.second || term.first.size()<6 || segment.size()<=term.first.size()/3) continue;
                         for (const auto& prev:src)
-                            paths[end].push_back({prev.score-45+term.second,prev.text+term.first});
+                            paths[end].push_back(prev.append(term.first,term.second-45));
                     }
                 }
             }
@@ -140,7 +188,8 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 }
                 if (++used>beam) break;
                 for (const auto& prev:src)
-                    paths[end].push_back({prev.score + entry.weight-250 + context_.score(prev.text,entry.text),prev.text+entry.text});
+                    paths[end].push_back(prev.append(entry.text,entry.weight-250 +
+                        (prev.endsLatin ? 0 : context_.score(prev.text,entry.text))));
             }
         }
     }
@@ -224,8 +273,8 @@ Result Session::literal(char suffix, bool more) {
     return output;
 }
 Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
-    const bool digit=c>='0' && c<='9';
-    const bool upper=c>='A' && c<='Z';
+    const bool digit=numeric(c);
+    const bool upper=capital(c);
     const bool printable=c>='!' && c<='~';
     if (raw_.empty()) {
         if (context_==Context::literal && printable && c!=',' && c!=';')
@@ -242,7 +291,9 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             return {false,{}};
         }
     }
-    if (letter(c) || (c=='\'' && !raw_.empty())) {
+    const bool identifier=(upper && cursor_ && raw_[cursor_-1]=='\'') ||
+        ((upper || digit) && namedSegment(raw_,cursor_));
+    if (letter(c) || identifier || (c=='\'' && !raw_.empty())) {
         if (raw_.size()>=limit || (c=='\'' && (!cursor_ || raw_[cursor_-1]=='\'' ||
                                                (cursor_<raw_.size() && raw_[cursor_]=='\''))))
             return literal(c,true);

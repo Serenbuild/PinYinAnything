@@ -25,6 +25,7 @@ class Lexicon {
     ContextModel context_;
     bool fuzzy_=false;
     std::unordered_map<std::string,Choices> extras_;
+    std::unordered_map<std::string,std::string> terms_;
     std::size_t longest_ = 0;
     void read(const std::string& file, bool words);
 public:

@@ -30,6 +30,17 @@ inline void testInput(const pya::Lexicon& lex) {
     check("weixiao2","😊");
     check("ai2","AI");
     check("api ","API");
+    check("yongapidiaoyong ","用 API 调用");
+    check("githubcangku ","GitHub 仓库");
+    check("llmtuili ","LLM 推理");
+    check("swiftbanben ","Swift 版本");
+    check("yonggithubguanlidaima ","用 GitHub 管理代码");
+    check("yongopenaiapi ","用 OpenAI API");
+    check("yong'MySDK2'diaoyong ","用 MySDK2 调用");
+    check("yong'MySDK2'diaoyong\r","yong'MySDK2'diaoyong");
+    check("yong'AI'kaifa ","用 AI 开发");
+    check("yong'Api'kaifa.","用 Api 开发。");
+    check("woaini ","我爱你");
     check("github.com nihao ","github.com 你好");
     check("3.14,nihao ","3.14，你好");
     check("2026nian ","2026年");

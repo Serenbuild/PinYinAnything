@@ -49,7 +49,7 @@ public:
     }
     int score(const std::string& left,const std::string& right) const {
         for (auto n:{6u,3u}) {
-            if (left.size()<n) continue;
+            if (left.size()<n || static_cast<unsigned char>(left[left.size()-n])<128) continue;
             auto it=counts_.find(pair(left,n,right));
             // Saturate the boost so repeated examples cannot swamp the beam.
             if (it!=counts_.end()) return 34+6*int(std::min(4u,it->second));

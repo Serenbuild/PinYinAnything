@@ -11,6 +11,11 @@ inline void testBridge() {
         for (auto c:keys) assert(pya_press(s,e,c));
     };
     assert(!pya_shift(s,56,true,false,1) && pya_shift(s,56,false,false,1.2));
+    type("githubcangku ");
+    assert(std::string(pya_commit(s))=="GitHub 仓库" && !pya_learnable(s));
+    type("yong'MySDK2'diaoyong ");
+    assert(std::string(pya_commit(s))=="用 MySDK2 调用" && !pya_learnable(s));
+    assert(!pya_size(e));
     type("weixiao");
     assert(std::string(pya_raw(other)).empty());
     assert(!pya_candidate(s,-1) && !pya_candidate(s,pya_count(s)));
