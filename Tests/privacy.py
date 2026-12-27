@@ -66,3 +66,18 @@ for path in Path('Installer').glob('*.swift'):
     if blocked.search(source) or re.search(r'NSEvent|CGEvent|Personal\.v1|AppLanguages\.v1|TISSelectInputSource|NSAppleScript|AuthorizationExecuteWithPrivileges',source):
         raise SystemExit('Unexpected installer capability in '+str(path))
 print("Installer separation and icon declaration checks passed")
+
+modeID = p['CFBundleIdentifier'] + '.Hans'
+group = p['ComponentInputModeDict']
+assert group['tsVisibleInputModeOrderedArrayKey'] == [modeID]
+assert list(group['tsInputModeListKey']) == [modeID]
+mode = group['tsInputModeListKey'][modeID]
+assert mode['TISInputSourceID'] == modeID and mode['TISIntendedLanguage'] == 'zh-Hans'
+assert mode['tsInputModeCharacterRepertoireKey'] == ['Hans']
+for flag in ['IsVisible', 'PrimaryInScript', 'DefaultState']:
+    assert mode['tsInputMode'+flag+'Key'] is True
+for kind in ['Menu', 'AlternateMenu', 'Palette']:
+    assert mode['tsInputMode'+kind+'IconFileKey'] == p['tsInputMethodIconFileKey']
+for locale in ['zh-Hans','en']:
+    assert '"'+modeID+'" = "PinYinAnything ' in Path('Mac',locale+'.lproj','InfoPlist.strings').read_text()
+print("Simplified Chinese mode metadata, order and display names passed")

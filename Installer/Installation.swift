@@ -85,18 +85,52 @@ enum Installation {
 }
 
 enum Registration {
-    // The installer asks for this source only. A registered source may be disabled.
+    static let modeID = Installation.identifier + ".Hans"
+
+    // A parent method can be registered but invisible in the input picker.
+    // Never report readiness based on the bundle identifier alone.
+    static func lookup(_ id: String) -> TISInputSource? {
+        let filter = [kTISPropertyInputSourceID as String: id,
+                      kTISPropertyBundleID as String: Installation.identifier] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() else { return nil }
+        return (list as! [TISInputSource]).first
+    }
+    static func property(_ source: TISInputSource, _ key: CFString) -> AnyObject? {
+        guard let raw = TISGetInputSourceProperty(source, key) else { return nil }
+        return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
+    }
+    static func flag(_ source: TISInputSource, _ key: CFString) -> Bool {
+        (property(source, key) as? NSNumber)?.boolValue == true
+    }
+    static func isChinese(_ languages: [String]) -> Bool {
+        languages.contains { ["zh", "zh-hans", "zh-cn", "zh-hans-cn"].contains($0.lowercased()) }
+    }
     static func source() -> TISInputSource? {
-        let filter = [kTISPropertyInputSourceID as String: Installation.identifier] as CFDictionary
-        guard let array = TISCreateInputSourceList(filter, true)?.takeRetainedValue(),
-              CFArrayGetCount(array) > 0 else { return nil }
-        return (array as! [TISInputSource]).first
+        guard let mode = lookup(modeID),
+              property(mode, kTISPropertyInputSourceType) as? String == (kTISTypeKeyboardInputMode as String),
+              flag(mode, kTISPropertyInputSourceIsSelectCapable),
+              isChinese(property(mode, kTISPropertyInputSourceLanguages) as? [String] ?? []) else { return nil }
+        return mode
     }
     static func register() -> OSStatus {
         TISRegisterInputSource(Installation.destination as CFURL)
     }
     static func enabled(_ source: TISInputSource) -> Bool {
-        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else { return false }
-        return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue())
+        flag(source, kTISPropertyInputSourceIsEnabled)
+    }
+    static func canEnable(_ source: TISInputSource) -> Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 &&
+            flag(source, kTISPropertyInputSourceIsEnableCapable)
+    }
+
+    // Deliberately limited to our two IDs. Never enumerate other installed keyboards.
+    static func diagnostic() -> String {
+        let parent = lookup(Installation.identifier) == nil ? "未找到" : "存在"
+        guard let mode = lookup(modeID) else { return "主记录：\(parent) · 简体拼音模式：未找到" }
+        let name = property(mode, kTISPropertyLocalizedName) as? String ?? "—"
+        let languages = (property(mode, kTISPropertyInputSourceLanguages) as? [String] ?? []).joined(separator: ", ")
+        let selectable = flag(mode, kTISPropertyInputSourceIsSelectCapable) ? "可选" : "不可选"
+        let state = enabled(mode) ? "已启用" : "未启用"
+        return "\(name) · \(languages) · \(selectable) · \(state)"
     }
 }

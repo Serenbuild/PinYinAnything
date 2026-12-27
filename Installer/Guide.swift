@@ -12,11 +12,13 @@ struct Setup {
                 let status = Registration.register()
                 for _ in 0..<30 {
                     if let source = Registration.source() {
+                        print("Verified selectable .Hans input mode · \(Registration.diagnostic())")
                         print("macOS found PinYinAnything. Registration status = \(status), enabled = \(Registration.enabled(source))")
                         return
                     }
                     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
                 }
+                print(Registration.diagnostic())
                 print("Installed. Input source not yet visible (\(status)). Log out and back in.")
                 exit(2)
             } catch {

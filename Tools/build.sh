@@ -12,6 +12,11 @@ mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
 cp Data/hanzi.tsv Data/words.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
+for locale in en zh-Hans; do
+  mkdir -p "$res/$locale.lproj"
+  plutil -lint "Mac/$locale.lproj/InfoPlist.strings"
+  cp "Mac/$locale.lproj/InfoPlist.strings" "$res/$locale.lproj/"
+done
 art=$(mktemp -d)
 trap 'rm -rf "$art"' EXIT
 xcrun swift Tools/Icon.swift "$art"
