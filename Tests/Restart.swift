@@ -44,6 +44,8 @@ struct RestartTest {
             save()
         case "cleared":
             precondition(!WordFile.fuzzy(beside: url))
+            type("mingtianshangwujiudiankaihui ")
+            precondition(session.output == "明天上午九点开会")
             type("nihoa")
             precondition(session.page?.suggestions.first == true)
             type(" ")

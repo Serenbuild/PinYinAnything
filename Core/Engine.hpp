@@ -1,4 +1,5 @@
 #pragma once
+#include "Context.hpp"
 #include "Keys.h"
 #include "Spelling.hpp"
 #include "Personal.hpp"
@@ -21,6 +22,7 @@ class Lexicon {
     using Index = std::unordered_map<std::string, std::vector<Entry>>;
     Index full_, initials_;
     Spelling spelling_;
+    ContextModel context_;
     bool fuzzy_=false;
     std::unordered_map<std::string,Choices> extras_;
     std::size_t longest_ = 0;

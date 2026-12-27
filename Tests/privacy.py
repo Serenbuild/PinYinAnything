@@ -48,3 +48,9 @@ for line in Path('Data/extras.tsv').read_text().splitlines():
         raise SystemExit('Invalid shortcut: '+key)
     shortcuts.add(key)
 print(len(shortcuts),'shortcuts checked')
+
+for row in Path('Data/context.tsv').read_text().splitlines():
+    if row.startswith('#'): continue
+    tokens=row.split('\t')
+    if len(tokens)<2 or not all(re.fullmatch('[一-鿿]{1,6}', token) for token in tokens):
+        raise SystemExit('Invalid local context example')

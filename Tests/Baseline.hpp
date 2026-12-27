@@ -38,3 +38,18 @@ inline bool testBaseline(const pya::Lexicon& lex) {
     }
     return ok && input.eof() && results.size()==4;
 }
+
+inline bool testContext(const pya::Lexicon& lex) {
+    std::ifstream file("Tests/context.tsv");
+    std::string key,expected;
+    int hits=0,rows=0;
+    while (file>>key>>expected) {
+        pya::Session s;
+        for (auto c:key) s.key(c,lex);
+        if (s.key(' ',lex).commit==expected) ++hits;
+        else std::cerr<<"Context regression for "<<key<<'\n';
+        ++rows;
+    }
+    std::cout<<"Context commits "<<hits<<'/'<<rows<<'\n';
+    return file.eof() && hits==rows && rows>=48;
+}

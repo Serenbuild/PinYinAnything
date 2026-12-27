@@ -25,7 +25,7 @@ void trim(Paths& list, std::size_t count) {
 }
 }
 
-Lexicon::Lexicon(const std::string& dir) {
+Lexicon::Lexicon(const std::string& dir) : context_(dir+"/context.tsv") {
     read(dir+"/hanzi.tsv",false);
     read(dir+"/words.tsv",true);
     read(dir+"/technical.tsv",true);
@@ -140,7 +140,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 }
                 if (++used>beam) break;
                 for (const auto& prev:src)
-                    paths[end].push_back({prev.score + entry.weight-250,prev.text+entry.text});
+                    paths[end].push_back({prev.score + entry.weight-250 + context_.score(prev.text,entry.text),prev.text+entry.text});
             }
         }
     }
