@@ -52,12 +52,18 @@ class Personal {
     std::size_t count=0;
     bool active=true;
     std::uint64_t generation=1;
-    bool note(const std::string& key,const std::string& word);
+    std::size_t sentences() const;
 public:
-    static constexpr std::size_t capacity=4096, manualLimit=512, byteLimit=524288;
+    static constexpr std::size_t capacity=4096, manualLimit=512,
+        sentenceLimit=128, byteLimit=589824;
     void arrange(const std::string& key,std::vector<std::string>& choices) const;
     bool customize(const std::string& key,const std::vector<std::string>& choices,
                    std::size_t source,std::size_t target,std::size_t first,std::size_t width);
+    // Record one deliberate choice. It takes the lead for this spelling at once,
+    // so a wrong choice is undone by choosing the right word one time.
+    bool note(const std::string& key,const std::string& word);
+    // The latest choice also leads a list that was arranged by hand. Pins stay.
+    bool promote(const std::string& key,const std::string& word);
     bool dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index);
     bool resetPositions(const std::string& key);
     bool customized(const std::string& key) const { return active && positions.count(key); }
@@ -79,9 +85,9 @@ public:
     void clear() { words.clear(); pins.clear(); positions.clear(); count=manual=0; invalidate(); }
     // The caller supplies confirmed selections only. No document text is read.
     bool confirm(const std::string& key,const std::string& word,Fragment& last,
-                 std::size_t caret,double time);
+                 std::size_t caret,double time,bool record=true);
     const std::map<std::string,int>* find(const std::string& key) const;
-    void rank(const std::string& key,std::vector<std::string>& choices) const;
+    void rank(const std::string& key,std::vector<std::string>& choices,bool existingOnly=false) const;
     std::string snapshot() const;
     bool restore(const std::string& bytes);
 };

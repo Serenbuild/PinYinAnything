@@ -27,7 +27,7 @@ bool pya_restore(PYAEngine*, const uint8_t* bytes, size_t length);
 #define PYA_UNPIN 3
 #define PYA_FORGET 4
 #define PYA_PAUSE 5
-#define PYA_MAX_BYTES 524288
+#define PYA_MAX_BYTES 589824
 bool pya_paused(const PYAEngine*);
 bool pya_stage_edit(PYAEngine*, int action, const char* key, const char* text);
 // Adds the bundled everyday words, only for spellings without any personal

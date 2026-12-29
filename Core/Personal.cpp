@@ -4,7 +4,7 @@
 
 namespace pya {
 bool Personal::valid(const std::string& key,const std::string& word) {
-    if (key.empty() || key.size()>36 || word.empty() || word.size()>18 ||
+    if (key.empty() || key.size()>96 || word.empty() || word.size()>48 ||
         word.size()%3 || key.size()<word.size()/3 || key.size()>word.size()*2) return false;
     for (char c:key) if (c<'a'||c>'z') return false;
     for (std::size_t i=0;i<word.size();i+=3) {
@@ -119,10 +119,19 @@ bool Personal::note(const std::string& key,const std::string& word) {
     auto bucket=find(key);
     bool known=bucket && bucket->count(word);
     if (!known) {
-        if (!pending.erase({key,word})) {
-            if (pending.size()>=128) pending.clear();
-            pending.emplace(key,word);
-            return false;
+        // Whole sentences have a small budget of their own.
+        if (word.size()>18 && sentences()>=sentenceLimit) {
+            auto oldest=words.end();
+            std::string text;
+            int low=16;
+            for (auto i=words.begin();i!=words.end();++i) for (const auto& e:i->second)
+                if (e.first.size()>18 && e.second && e.second<low && !isPinned(i->first,e.first)) {
+                    oldest=i; text=e.first; low=e.second;
+                }
+            if (oldest==words.end()) return false;
+            oldest->second.erase(text);
+            if (oldest->second.empty()) words.erase(oldest);
+            --count;
         }
         // Evict a small low-score batch. Ties must not empty the whole table.
         if (count-manual>=capacity) {
@@ -146,27 +155,36 @@ bool Personal::note(const std::string& key,const std::string& word) {
     auto& entries=words[key];
     int& score=entries[word];
     if (score==15 && entries.size()==1) return false;
-    score=std::min(15,score+2);
+    int top=0;
+    for (const auto& e:entries) if (e.first!=word) top=std::max(top,e.second);
+    score=std::min(15,std::max(score+2,top+1));
     for (auto& e:entries) if (e.first!=word && e.second>1) --e.second;
     return true;
 }
 
 bool Personal::confirm(const std::string& key,const std::string& word,Fragment& last,
-                       std::size_t caret,double time) {
+                       std::size_t caret,double time,bool record) {
     if (!learning() || !valid(key,word) || isManual(key,word)) { last={}; return false; }
-    bool changed=note(key,word);
+    bool changed=record && note(key,word);
     // Only one adjacent pair, never a sliding transcript. Unknown caret disables joining.
     if (caret==std::numeric_limits<std::size_t>::max()) { last={}; return changed; }
     if (last.generation==generation && last.next==caret && time>=last.time &&
         time-last.time<=4 && last.word!=word && word.size()+last.word.size()<=18 &&
         key.size()>word.size()/3 && last.key.size()>last.word.size()/3) {
-        changed=note(last.key+key,last.word+word) || changed;
+        // A joined word was never chosen as such. Wait until it repeats.
+        const auto joined=last.key+key, text=last.word+word;
+        auto bucket=find(joined);
+        if ((bucket && bucket->count(text)) || pending.erase({joined,text})) changed=note(joined,text) || changed;
+        else {
+            if (pending.size()>=128) pending.erase(pending.begin());
+            pending.emplace(joined,text);
+        }
     }
     last={key,word,caret+word.size()/3,time,generation};
     return changed;
 }
 
-void Personal::rank(const std::string& key,std::vector<std::string>& choices) const {
+void Personal::rank(const std::string& key,std::vector<std::string>& choices,bool existingOnly) const {
     auto bucket=find(key);
     if (!bucket) return;
     std::vector<std::pair<int,std::string>> sorted;
@@ -177,6 +195,7 @@ void Personal::rank(const std::string& key,std::vector<std::string>& choices) co
     std::sort(sorted.begin(),sorted.end());
     std::size_t pos=0;
     for (auto& e:sorted) {
+        if (existingOnly && std::find(choices.begin(),choices.end(),e.second)==choices.end()) continue;
         // Unpinned manual entries follow learned preferences and leave
         // the default first choice intact whenever it already exists.
         if (e.first==0 && pos==0 && !choices.empty()) {
@@ -264,6 +283,34 @@ bool Personal::customize(const std::string& key,const std::vector<std::string>& 
     invalidate();
     return withinBudget();
 }
+std::size_t Personal::sentences() const {
+    std::size_t n=0;
+    for (const auto& b:words) for (const auto& e:b.second) n+=e.second && e.first.size()>18;
+    return n;
+}
+bool Personal::promote(const std::string& key,const std::string& word) {
+    auto group=positions.find(key);
+    if (!learning() || group==positions.end() || !phrase("a",word) || isPinned(key,word)) return false;
+    auto next=group->second;
+    int old=maxSlot, lead=pins.count(key)?1:0;
+    bool arranged=false;
+    if (auto it=next.find(word); it!=next.end()) {
+        if (it->second<=lead) return false; // Hidden, or already in front.
+        old=it->second;
+    }
+    for (auto& e:next) {
+        if (e.second<0) continue;
+        arranged=true;
+        if (e.first!=word && e.second>=lead && e.second<old) ++e.second;
+        if (e.second>=maxSlot) return false;
+    }
+    if (!arranged) return false;
+    next[word]=lead;
+    std::swap(group->second,next);
+    if (withinBudget()) return true;
+    std::swap(group->second,next);
+    return false;
+}
 bool Personal::dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index) {
     if (!active || !reading(key) || !phrase("a",word)) return false;
     bool removed=erase(key,word);
@@ -282,8 +329,8 @@ bool Personal::resetPositions(const std::string& key) {
 }
 
 std::string Personal::snapshot() const {
-    const bool extended=!positions.empty() || stopped || manual || !pins.empty() || count>2048;
-    std::string out=!positions.empty()?"PYA3 ":extended?"PYA2 ":"PYA1 ";
+    const bool extended=sentences() || !positions.empty() || stopped || manual || !pins.empty() || count>2048;
+    std::string out=sentences()?"PYA4 ":!positions.empty()?"PYA3 ":extended?"PYA2 ":"PYA1 ";
     out+=active?"1":"0";
     if (extended) out+=stopped?" 1":" 0";
     out+="\n";
@@ -301,7 +348,9 @@ bool Personal::restore(const std::string& bytes) {
     std::istringstream f(bytes);
     std::string line;
     if (!std::getline(f,line)) return false;
-    bool current=line.compare(0,5,"PYA3 ")==0;
+    const bool longer=line.compare(0,5,"PYA4 ")==0;
+    bool current=longer || line.compare(0,5,"PYA3 ")==0;
+    std::size_t phrases=0;
     bool extended=current || line.compare(0,5,"PYA2 ")==0;
     if (!extended && line!="PYA1 0" && line!="PYA1 1") return false;
     if (extended && (line.size()!=8 || line[6]!=' ')) return false;
@@ -333,6 +382,7 @@ bool Personal::restore(const std::string& bytes) {
             if (!extended || tmp.manual>=manualLimit || !phrase(key,word)) return false;
             ++tmp.manual;
         } else if (score<1 || score>15 || !valid(key,word) ||
+                   (word.size()>18 && (!longer || ++phrases>sentenceLimit)) ||
                    tmp.count-tmp.manual>=capacity) return false;
         if (!tmp.words[key].emplace(word,score).second) return false;
         if (pin && !tmp.pins.emplace(key,word).second) return false;

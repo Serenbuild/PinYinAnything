@@ -16,13 +16,14 @@ struct PYAEngine {
     std::string snapshot;
     void invalidate() { staged.reset(); snapshot.clear(); ++epoch; }
 };
-struct Pick { std::string reading, word; };
+struct Pick { std::string reading, word; std::size_t index; };
 struct PYASession {
     pya::Session input;
     std::uint64_t epoch=0;
     pya::ShiftTap shift;
     pya::Fragment previous;
     std::string reading, output, prefix;
+    std::size_t index=0;
     // Picks mirror the chosen prefixes. They become learnable only once the
     // host has accepted the whole commit.
     std::vector<Pick> picks, ready;
@@ -32,7 +33,7 @@ void track(PYASession* s,const PYAEngine* e) {
     const auto& parts=s->input.segments();
     auto pick=[&](std::string word) {
         if (e->personal.isManual(s->reading,word)) s->reading.clear();
-        s->picks.push_back({std::exchange(s->reading,{}),std::move(word)});
+        s->picks.push_back({std::exchange(s->reading,{}),std::move(word),s->index});
     };
     if (!s->output.empty()) {
         if (s->output.size()>=s->prefix.size()) pick(s->output.substr(s->prefix.size()));
@@ -42,6 +43,31 @@ void track(PYASession* s,const PYAEngine* e) {
     s->reading.clear();
     s->prefix.clear();
     for (const auto& part:parts) s->prefix+=part.text;
+}
+std::string letters(std::string reading) {
+    reading.erase(std::remove(reading.begin(),reading.end(),'\''),reading.end());
+    return reading;
+}
+// Learn what the user chose over the default. Accepting the first candidate
+// changes nothing, so it is not stored unless the word is already known.
+bool learn(PYASession* s,PYAEngine* e,const Pick& p,std::size_t caret,double time) {
+    auto& own=e->personal;
+    const auto typed=letters(p.reading);
+    if (!own.learning() || !pya::Personal::valid(typed,p.word)) { s->previous={}; return false; }
+    // "xi'an" must not make 西安 outrank 先 for "xian".
+    if (typed!=p.reading && e->lex.syllable(typed)) { s->previous={}; return false; }
+    auto known=[&](const std::string& key) {
+        const auto* bucket=own.find(key);
+        return bucket && bucket->count(p.word);
+    };
+    bool changed=p.index && own.promote(p.reading,p.word);
+    const bool full=e->lex.spells(typed,p.word);
+    const auto key=full ? typed : e->lex.complete(typed,p.word);
+    if (!full && (p.index || known(typed))) changed=own.note(typed,p.word) || changed;
+    if (key.empty()) { s->previous={}; return changed; }
+    const bool record=known(key) || (p.index &&
+        (full || e->lex.lookup(key,&own).front()!=p.word));
+    return own.confirm(key,p.word,s->previous,caret,time,record) || changed;
 }
 std::size_t utf16(const std::string& text) {
     std::size_t n=0;
@@ -180,9 +206,10 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
         s->output.clear();
         s->ready.clear();
         if (key>127) { pya_reset(s); return false; }
-        if (e->personal.learning() && (key==' ' || (key>='1' && key<='5')) &&
-            !s->input.suggested(s->input.offset()+(key==' '?0:key-'1')))
-            s->reading=s->input.raw().substr(0,s->input.selectionLength());
+        if (e->personal.learning() && (key==' ' || (key>='1' && key<='5'))) {
+            s->index=s->input.offset()+(key==' '?0:key-'1');
+            s->reading=s->input.reading();
+        }
         auto result=s->input.key(char(key),e->lex,&e->personal);
         s->output=std::move(result.commit);
         track(s,e);
@@ -246,8 +273,10 @@ bool pya_pick(PYASession* s,PYAEngine* e,int index) {
         s->reading.clear();
         s->output.clear();
         s->ready.clear();
-        if (e->personal.learning() && !s->input.suggested(s->input.offset()+index))
+        if (e->personal.learning()) {
+            s->index=s->input.offset()+index;
             s->reading=s->input.reading();
+        }
         auto result=s->input.pick(index,e->lex,&e->personal);
         s->output=std::move(result.commit);
         track(s,e);
@@ -262,7 +291,7 @@ int pya_selection_length(const PYASession* s) { return s?int(s->input.selectionL
 const char* pya_commit(const PYASession* s) { return s?s->output.c_str():""; }
 bool pya_learnable(const PYASession* s) {
     return s && std::any_of(s->ready.begin(),s->ready.end(),[](const Pick& p) {
-        return pya::Personal::valid(p.reading,p.word);
+        return pya::Personal::valid(letters(p.reading),p.word);
     });
 }
 bool pya_confirm(PYASession* s,PYAEngine* e,int64_t caret,double time) {
@@ -272,8 +301,7 @@ bool pya_confirm(PYASession* s,PYAEngine* e,int64_t caret,double time) {
         bool changed=false;
         auto at=size_t(caret);
         for (const auto& p:std::exchange(s->ready,{})) {
-            changed=e->personal.confirm(p.reading,p.word,s->previous,
-                                        caret<0?SIZE_MAX:at,time) || changed;
+            changed=learn(s,e,p,caret<0?SIZE_MAX:at,time) || changed;
             at+=utf16(p.word);
         }
         return changed;

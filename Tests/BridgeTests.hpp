@@ -3,6 +3,7 @@
 #include <iostream>
 #include <vector>
 #include "../Core/Bridge.h"
+#include "../Core/Personal.hpp"
 #include <cassert>
 #include <string>
 inline void testBridge() {
@@ -24,12 +25,11 @@ inline void testBridge() {
     assert(!pya_candidate(s,-1) && !pya_candidate(s,pya_count(s)));
     type("2");
     assert(std::string(pya_commit(s))=="😊" && !pya_learnable(s));
-    for (int n=0;n<2;++n) {
-        type("shijian2");
-        assert(std::string(pya_commit(s))=="事件" && pya_learnable(s));
-        assert(pya_confirm(s,e,-1,n)==(n==1));
-        assert(!pya_learnable(s));
-    }
+    type("shijian ");
+    assert(pya_learnable(s) && !pya_confirm(s,e,-1,0) && !pya_size(e)); // Accepting the default stores nothing.
+    type("shijian2");
+    assert(std::string(pya_commit(s))=="事件" && pya_learnable(s));
+    assert(pya_confirm(s,e,-1,1) && !pya_learnable(s));
     assert(pya_size(e)==1);
     std::string snapshot=pya_snapshot(e);
     pya_clear(e);
@@ -50,16 +50,16 @@ inline void testBridge() {
         type("shijianshijie");
         type(std::string(6,PYA_KEY_LEFT));
         assert(pya_cursor(s)==7 && pya_selection_length(s)==7);
-        type("2");
+        type(i?"1":"2");
         assert(!*pya_commit(s) && !pya_learnable(s));
         assert(std::string(pya_prefix(s))=="事件" && std::string(pya_raw(s))=="shijie");
         type(" ");
         assert(std::string(pya_commit(s))=="事件世界" && !*pya_prefix(s) && pya_learnable(s));
-        // Both picks are learned together, only after the host took the text.
-        assert(pya_confirm(s,e,-1,i)==(i==1));
+        // Learned only after the host took the whole text.
+        assert(pya_confirm(s,e,-1,i));
         pya_reset(s);
     }
-    assert(std::string(pya_snapshot(e))=="PYA1 1\nshijian\t事件\t2\nshijie\t世界\t2\nEND 2\n");
+    assert(std::string(pya_snapshot(e))=="PYA1 1\nshijian\t事件\t4\nEND 1\n");
     // A prefix that was undone or cancelled teaches nothing.
     pya_clear(e);
     for (int i=0;i<3;++i) {
@@ -93,8 +93,7 @@ inline void testBridge() {
     assert(std::string(pya_commit(s))=="v0" && !pya_learnable(s));
     pya_reset(s);
     type("nihoa ");
-    assert(std::string(pya_commit(s))=="你好" && !pya_learnable(s));
-    assert(!pya_confirm(s,e,-1,2));
+    assert(std::string(pya_commit(s))=="你好" && !pya_confirm(s,e,-1,2));
     assert(pya_stage_edit(e,PYA_ADD,"pr","Pull Request"));
     assert(pya_staged_snapshot(e) && pya_size(e)==1);
     pya_finish_edit(e,false);
@@ -173,11 +172,10 @@ inline void testCandidateEdits() {
     assert(pya_restore(e,reinterpret_cast<const uint8_t*>(snapshot.data()),snapshot.size()));
     type("shi");
     assert(list()==expected && pya_pick(s,e,0) && std::string(pya_commit(s))==expected[0]);
-    for (int n=0;n<3;++n) {
-        type("shi");
-        assert(list()==expected && pya_pick(s,e,2));
-        pya_confirm(s,e,-1,n);
-    }
+    // Choosing again moves that word to the front and keeps the rest arranged.
+    type("shi");
+    assert(list()==expected && pya_pick(s,e,2) && pya_confirm(s,e,-1,1));
+    std::rotate(expected.begin(),expected.begin()+2,expected.begin()+3);
     type("shi");
     assert(list()==expected);
     pya_enable(e,false);
@@ -218,7 +216,7 @@ inline void testCandidateEdits() {
     edit(0,PYA_HIDE);
     for (auto& word:list()) assert(word!="你好");
     edit(0,PYA_RESET_ORDER);
-    assert(pya_suggested(s,0) && pya_pick(s,e,0) && !pya_learnable(s));
+    assert(pya_suggested(s,0) && pya_pick(s,e,0) && !pya_confirm(s,e,-1,1));
     for (std::string bad:{"@shi\t是\t0\n@shi\t事\t0","@shi\t是\t-2","@shi\t是\t8192",
                           "@shi\t是\t-1\n@shi\t是\t-1","@./\t是\t1","@shi\t\t0"}) {
         auto bytes="PYA3 1 0\n"+bad+"\nEND 0\n";
@@ -228,4 +226,93 @@ inline void testCandidateEdits() {
     pya_release(other);
     pya_destroy(e);
     std::cout<<"Candidate moves, hides, reset, stale clients and mouse selection passed\n";
+}
+
+// What the user chose last leads next time, however it was typed.
+inline void testLearning() {
+    auto e=pya_create("Data");
+    auto s=pya_session();
+    double time=0;
+    auto type=[&](const std::string& keys) {
+        pya_reset(s);
+        for (auto key:keys) assert(pya_press(s,e,key));
+    };
+    auto first=[&](const std::string& keys) {
+        type(keys);
+        return std::string(pya_count(s)?pya_candidate(s,0):"");
+    };
+    auto choose=[&](const std::string& keys,const std::string& word) {
+        type(keys);
+        for (int i=0;i<pya_count(s);++i) if (word==pya_candidate(s,i)) {
+            for (int page=0;page<i/5;++page) pya_press(s,e,'=');
+            assert(pya_pick(s,e,i%5) && word==pya_commit(s));
+            return pya_confirm(s,e,-1,time+=10);
+        }
+        assert(false);
+        return false;
+    };
+    // One choice is enough, and one choice also corrects a mistake.
+    assert(choose("shijian","实践") && first("shijian")=="实践");
+    for (int i=0;i<20;++i) choose("shijian","事件");
+    assert(choose("shijian","实践") && first("shijian")=="实践");
+    choose("nihao","你浩");
+    assert(first("nihao")=="你浩" && choose("nihao","你好") && first("nihao")=="你好");
+    // Full pinyin, initials, a separator, completion and typos share a choice.
+    pya_clear(e);
+    choose("shijian","实践");
+    assert(first("sj")=="实践" && first("shi'jian")=="实践");
+    choose("sj","数据");
+    assert(first("sj")=="数据" && first("shijian")=="实践" && first("shuju")=="数据");
+    pya_clear(e);
+    choose("shi'jian","事件");
+    assert(first("shijian")=="事件");
+    choose("shij","实践");
+    assert(first("shij")=="实践" && !pya_suggested(s,0) && first("shijian")=="实践" && pya_count(s)>1);
+    type("shij");
+    assert(pya_count(s)>1); // Other completions stay available.
+    choose("xi'an","喜安");
+    assert(first("xian")=="先");
+    // A learned homophone does not take over sentences that need the usual word.
+    pya_clear(e);
+    choose("shijian","事件");
+    assert(first("meiyoushijian")=="没有时间" && first("shijian")=="事件");
+    // Long sentences keep the corrected version and survive a reload.
+    const std::string long_="womenmingtianqugongyuan", fixed="我们明天取公园";
+    choose(long_,fixed);
+    assert(first(long_)==fixed);
+    auto bytes=std::string(pya_snapshot(e));
+    assert(bytes.find("PYA4 ")==0);
+    pya_clear(e);
+    assert(first(long_)!=fixed);
+    assert(pya_restore(e,reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size()) && first(long_)==fixed);
+    auto older=bytes; older[3]='3';
+    assert(!pya_restore(e,reinterpret_cast<const uint8_t*>(older.data()),older.size()));
+    // Hand-arranged lists follow the latest choice, but a pin stays in front.
+    pya_clear(e);
+    type("shijian");
+    assert(pya_stage_candidate(s,e,1,2));
+    pya_finish_edit(e,true);
+    choose("shijian","事件");
+    assert(first("shijian")=="事件" && pya_customized(s,e));
+    assert(pya_stage_edit(e,PYA_PIN,"shijian","事件"));
+    pya_finish_edit(e,true);
+    choose("shijian","实践");
+    assert(first("shijian")=="事件");
+    // Hidden, paused and switched-off states teach nothing.
+    pya_clear(e);
+    assert(pya_stage_edit(e,PYA_PAUSE,"",""));
+    pya_finish_edit(e,true);
+    assert(!choose("shijian","实践") && first("shijian")=="时间" && !pya_size(e));
+    // The sentence budget is bounded and the whole store still round-trips.
+    pya::Personal many;
+    for (int i=0;i<200;++i) {
+        std::string key(20,'a');
+        key[0]+=i%26; key[1]+=i/26;
+        assert(many.note(key,"甲乙丙丁戊己庚"));
+    }
+    pya::Personal copy;
+    assert(many.size()==pya::Personal::sentenceLimit && copy.restore(many.snapshot()));
+    pya_release(s);
+    pya_destroy(e);
+    std::cout<<"Recency, corrections, abbreviations, sentences and arranged lists passed\n";
 }

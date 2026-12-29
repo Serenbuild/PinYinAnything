@@ -138,10 +138,45 @@ void Lexicon::read(const std::string& file, bool words) {
         longest_ = std::max(longest_,key.size());
         full_[key].push_back({text,weight,cuts});
         if (words) spelling_.add(key,text,weight,cuts);
+        if (words) readings_[text].push_back({key,initials});
         if (words) initials_[initials].push_back({text,weight,{}});
         ++rows;
     }
     if (!input.eof() || !rows) throw std::runtime_error("Missing dictionary");
+}
+
+const Lexicon::Entry* Lexicon::entry(const std::string& key,const std::string& text) const {
+    auto it=full_.find(key);
+    if (it==full_.end()) return nullptr;
+    for (const auto& e:it->second) if (e.text==text) return &e;
+    return nullptr;
+}
+bool Lexicon::syllable(const std::string& key) const {
+    auto it=full_.find(key);
+    return it!=full_.end() && std::any_of(it->second.begin(),it->second.end(),
+        [](const Entry& e) { return e.cuts.empty(); });
+}
+bool Lexicon::spells(const std::string& key,const std::string& text) const {
+    if (entry(key,text)) return true;
+    std::vector<bool> reached(key.size()+1), next;
+    reached[0]=true;
+    for (std::size_t i=0;i<text.size();i+=3) {
+        next.assign(key.size()+1,false);
+        const auto character=text.substr(i,3);
+        for (std::size_t at=0;at<key.size();++at) {
+            if (!reached[at]) continue;
+            for (std::size_t n=1;n<=6 && at+n<=key.size();++n)
+                if (!next[at+n] && entry(key.substr(at,n),character)) next[at+n]=true;
+        }
+        reached.swap(next);
+    }
+    return reached[key.size()];
+}
+std::string Lexicon::complete(const std::string& typed,const std::string& text) const {
+    auto it=readings_.find(text);
+    if (it==readings_.end()) return {};
+    for (const auto& r:it->second) if (r.initials==typed) return r.key;
+    return it->second.front().key;
 }
 
 Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices* suggested) const {
@@ -195,8 +230,15 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 if (const auto* learned=personal->find(segment)) {
                     for (const auto& term:*learned) {
                         if (!term.second || term.first.size()<6 || segment.size()<=term.first.size()/3) continue;
+                        // A preferred homophone only tips the balance, so context
+                        // can still pick the usual word. New words compete like
+                        // bundled ones. Misspelled keys never enter a sentence.
+                        const auto* known=entry(segment,term.first);
+                        if (!known && !spells(segment,term.first)) continue;
+                        const int weight=known ? known->weight-250+term.second : 2*term.second-90;
                         for (const auto& prev:src)
-                            paths[end].push_back(prev.append(term.first,term.second-45));
+                            paths[end].push_back(prev.append(term.first,weight+
+                                (prev.endsLatin() ? 0 : context_.score(prev.text,term.first))));
                     }
                 }
             }
@@ -263,10 +305,9 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
             if (it!=result.end() && it>=result.begin()+pageSize)
                 std::rotate(result.begin()+pageSize-1,it,it+1);
         }
-        if (personal) personal->rank(key,result);
         // Keep direct, shortcut and learned candidates stable. A composed
         // sentence retains its first position when there is a plausible typo.
-        if ((direct.empty() || fuzzy_) && extra==extras_.end() && !(personal && personal->find(key))) {
+        if ((direct.empty() || fuzzy_) && extra==extras_.end()) {
             auto pos=std::min<std::size_t>(direct.empty()?1:2,result.size());
             for (const auto& word:spelling_.suggest(key,fuzzy_,!direct.empty())) {
                 if (std::find(result.begin(),result.end(),word)!=result.end()) continue;
@@ -274,7 +315,32 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                 if (suggested) suggested->push_back(word);
             }
         }
-    }
+        if (personal) {
+            // Words learned from their full pinyin also lead their initials,
+            // behind anything chosen for the initials themselves.
+            auto short_=initials_.find(key);
+            if (short_!=initials_.end()) {
+                std::vector<std::pair<int,std::string>> linked;
+                for (const auto& e:short_->second) for (const auto& r:readings_.at(e.text)) {
+                    if (r.initials!=key || r.key==key) continue;
+                    const auto* learned=personal->find(r.key);
+                    if (!learned) continue;
+                    auto hit=learned->find(e.text);
+                    if (hit!=learned->end() && hit->second>1) linked.emplace_back(-hit->second,e.text);
+                }
+                std::stable_sort(linked.begin(),linked.end(),[](const auto& a,const auto& b) { return a.first<b.first; });
+                std::size_t pos=0;
+                for (const auto& e:linked) {
+                    auto it=std::find(result.begin()+pos,result.end(),e.second);
+                    if (it!=result.end()) { std::rotate(result.begin()+pos,it,it+1); ++pos; }
+                }
+            }
+            personal->rank(key,result);
+            if (const auto* own=personal->find(key); own && suggested)
+                suggested->erase(std::remove_if(suggested->begin(),suggested->end(),
+                    [&](const auto& word) { return own->count(word); }),suggested->end());
+        }
+    } else if (personal) personal->rank(key,result,true);
     if (personal) personal->arrange(raw,result);
     return result;
 }

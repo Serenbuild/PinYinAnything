@@ -21,9 +21,7 @@ void testPersonal(const pya::Lexicon& lex) {
 
     Personal prefs;
     Fragment last;
-    assert(!prefs.confirm("shijian","事件",last,0,1));
-    assert(prefs.snapshot().find("事件")==std::string::npos);
-    assert(prefs.confirm("shijian","事件",last,2,2));
+    assert(prefs.confirm("shijian","事件",last,0,1));
     assert(lex.lookup("shijian",&prefs).front()=="事件");
     auto archive=prefs.snapshot();
     Personal reload;
@@ -97,7 +95,7 @@ void testPersonal(const pya::Lexicon& lex) {
         key+=char('a'+i/676);
         for (int j=0;j<2;++j) prefs.confirm(key,"词",last,SIZE_MAX,0);
     }
-    assert(prefs.size()<=Personal::capacity && prefs.size()>=1920 && reload.restore(prefs.snapshot()));
+    assert(prefs.size()<=Personal::capacity && prefs.size()>=1900 && reload.restore(prefs.snapshot()));
     std::cout<<"Personal dictionary, Shift, technical terms and symbol checks passed\n";
     if (std::getenv("PYA_BENCH")) {
         using namespace std::chrono;

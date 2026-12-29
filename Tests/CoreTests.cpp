@@ -22,6 +22,7 @@ int main() {
     testDictionaryBounds();
     testBridge();
     testCandidateEdits();
+    testLearning();
     testInput(lex);
     testSpelling(lex);
     if (std::getenv("PYA_BENCH")) testGenerated(lex);

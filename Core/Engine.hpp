@@ -24,6 +24,10 @@ class Lexicon {
     Spelling spelling_;
     ContextModel context_;
     bool fuzzy_=false;
+    // Full spelling and initials of every bundled phrase, by its text.
+    struct Reading { std::string key, initials; };
+    std::unordered_map<std::string,std::vector<Reading>> readings_;
+    const Entry* entry(const std::string& key,const std::string& text) const;
     std::unordered_map<std::string,Choices> extras_;
     std::unordered_map<std::string,std::string> terms_;
     std::size_t longest_ = 0;
@@ -33,6 +37,11 @@ public:
         auto it=terms_.find(raw);
         return it!=terms_.end() && it->second==candidate;
     }
+    // Whether the key is the complete pinyin of the text, character by character.
+    bool spells(const std::string& key,const std::string& text) const;
+    // The complete pinyin behind an abbreviation or a misspelling, or empty.
+    std::string complete(const std::string& typed,const std::string& text) const;
+    bool syllable(const std::string& key) const;
     void setFuzzy(bool enabled) { fuzzy_=enabled; }
     explicit Lexicon(const std::string& dir);
     Choices lookup(const std::string& raw,const Personal* personal=nullptr,

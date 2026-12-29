@@ -27,7 +27,6 @@ inline void testManage(const pya::Lexicon& lex) {
     assert(p.add("ab","自动") && !p.add("ab","自动"));
     Fragment f;
     for (int i=0;i<5;++i) assert(!p.confirm("ab","自动",f,0,i));
-    assert(!p.confirm("shijian","事件",f,0,1));
     p.pause(true);
     auto snapshot=p.snapshot();
     for (int i=0;i<4;++i) assert(!p.confirm("shijian","事件",f,0,i));
@@ -40,8 +39,7 @@ inline void testManage(const pya::Lexicon& lex) {
     q.enable(true);
     assert(q.paused());
     q.pause(false);
-    assert(!q.confirm("shijian","事件",f,0,1));
-    assert(q.confirm("shijian","事件",f,0,2));
+    assert(q.confirm("shijian","事件",f,0,1));
     assert(q.pin("shijian","事件"));
     for (auto word:{"","\t","a\nb","  "," \r","a\x1b","x\xe2\x80\xae","x\xc0\xaf","x\xed\xa0\x80"}) {
         assert(!q.add("bad",word));
@@ -50,7 +48,7 @@ inline void testManage(const pya::Lexicon& lex) {
     assert(!q.add("a",std::string(257,'x')));
     auto old=q.snapshot();
     for (const std::string& bad:std::vector<std::string>{
-        old.substr(0,old.size()-1),old+old,std::string(524289,'a'),
+        old.substr(0,old.size()-1),old+old,std::string(Personal::byteLimit+1,'a'),
         "PYA2 1 0\na\tword\t0\t1\na\tword\t0\t0\nEND 2\n",
         "PYA2 1 0\na\tname\t0\t1\na\tword\t0\t1\nEND 2\n",
         "PYA2 1 0\na\tword\t0\t1\nEND 0\n"}) {
