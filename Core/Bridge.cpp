@@ -60,7 +60,8 @@ bool learn(PYASession* s,PYAEngine* e,const Pick& p,std::size_t caret,double tim
         const auto* bucket=own.find(key);
         return bucket && bucket->count(p.word);
     };
-    bool changed=p.index && own.promote(p.reading,p.word);
+    const bool letter=typed.size()==1 && !e->lex.syllable(typed);
+    bool changed=p.index && !letter && own.promote(p.reading,p.word);
     const bool full=e->lex.spells(typed,p.word);
     const auto key=full ? typed : e->lex.complete(typed,p.word);
     if (!full && (p.index || known(typed))) changed=own.note(typed,p.word) || changed;

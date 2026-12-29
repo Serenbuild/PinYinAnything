@@ -28,7 +28,8 @@ class Lexicon {
     struct Reading { std::string key, initials; };
     std::unordered_map<std::string,std::vector<Reading>> readings_;
     const Entry* entry(const std::string& key,const std::string& text) const;
-    std::unordered_map<std::string,Choices> extras_;
+    // extras_ sit near the top. symbols_ keep the end of the first page.
+    std::unordered_map<std::string,Choices> extras_, symbols_;
     std::unordered_map<std::string,std::string> terms_;
     std::size_t longest_ = 0;
     void read(const std::string& file, bool words);
@@ -69,6 +70,7 @@ private:
     Choices choices_, suggested_;
     std::size_t offset_ = 0;
     std::size_t cursor_=0, selectionLength_=0;
+    bool counted_=false; // Began right after a digit, as in 3w or 10k.
     std::vector<Segment> segments_;
     void reopen(const Lexicon& lex,const Personal* personal);
     void refresh(const Lexicon& lex,const Personal* personal,bool moved=false);

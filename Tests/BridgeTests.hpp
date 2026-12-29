@@ -303,6 +303,14 @@ inline void testLearning() {
     assert(pya_stage_edit(e,PYA_PAUSE,"",""));
     pya_finish_edit(e,true);
     assert(!choose("shijian","实践") && first("shijian")=="时间" && !pya_size(e));
+    assert(pya_stage_edit(e,PYA_PAUSE,"",""));
+    pya_finish_edit(e,true);
+    // A single letter keeps its first character. Other choices come second.
+    choose("w","玩");
+    assert(first("w")=="我" && std::string(pya_candidate(s,1))=="玩");
+    // Learning and moving other words never push a symbol off the page.
+    for (auto word:{"友","右","油","游","优","尤"}) choose("you",word);
+    assert(first("you")=="尤" && std::string(pya_candidate(s,4))=="→");
     // The sentence budget is bounded and the whole store still round-trips.
     pya::Personal many;
     for (int i=0;i<200;++i) {

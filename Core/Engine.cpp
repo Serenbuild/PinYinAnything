@@ -76,19 +76,21 @@ Lexicon::Lexicon(const std::string& dir) : context_(dir+"/context.tsv") {
     read(dir+"/words.tsv",true);
     read(dir+"/technical.tsv",true);
     read(dir+"/everyday.tsv",true);
-    std::ifstream extras(dir+"/extras.tsv");
-    std::string row;
-    while (std::getline(extras,row)) {
-        std::istringstream fields(row);
-        std::string key,value;
-        if (!(fields>>key) || !std::all_of(key.begin(),key.end(),letter))
-            throw std::runtime_error("Invalid shortcut");
-        while (fields>>value) {
-            std::replace(value.begin(),value.end(),'_',' ');
-            extras_[key].push_back(value);
+    for (auto [name,table]:{std::pair{"/extras.tsv",&extras_},{"/symbols.tsv",&symbols_}}) {
+        std::ifstream file(dir+name);
+        std::string row;
+        while (std::getline(file,row)) {
+            std::istringstream fields(row);
+            std::string key,value;
+            if (!(fields>>key) || !std::all_of(key.begin(),key.end(),letter))
+                throw std::runtime_error("Invalid shortcut");
+            while (fields>>value) {
+                std::replace(value.begin(),value.end(),'_',' ');
+                (*table)[key].push_back(value);
+            }
         }
+        if (!file.eof() || table->empty()) throw std::runtime_error("Missing shortcuts");
     }
-    if (!extras.eof() || extras_.empty()) throw std::runtime_error("Missing shortcuts");
     // Index only canonical Latin shortcuts. Keep ambiguous syllables (ai, ci)
     // and punctuation/emoji out of ordinary Chinese segmentation.
     for (const auto& [key,values]:extras_) {
@@ -335,10 +337,25 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
                     if (it!=result.end()) { std::rotate(result.begin()+pos,it,it+1); ++pos; }
                 }
             }
+            const auto lead=key.size()==1 && !result.empty() && !syllable(key) ? result.front() : std::string();
             personal->rank(key,result);
+            // One letter and Space is typed blind. Other choices line up behind
+            // the default instead of replacing it, unless the user pins one.
+            if (!lead.empty() && !personal->isPinned(key,result.front())) {
+                auto it=std::find(result.begin(),result.end(),lead);
+                std::rotate(result.begin(),it,it+1);
+            }
             if (const auto* own=personal->find(key); own && suggested)
                 suggested->erase(std::remove_if(suggested->begin(),suggested->end(),
                     [&](const auto& word) { return own->count(word); }),suggested->end());
+        }
+        // After learning, so a symbol never slides to the next page.
+        auto symbols=symbols_.find(key);
+        if (symbols!=symbols_.end() && !result.empty()) {
+            const auto& marks=symbols->second;
+            for (const auto& mark:marks) result.erase(std::remove(result.begin(),result.end(),mark),result.end());
+            const auto pos=std::min(result.size(),pageSize-marks.size());
+            result.insert(result.begin()+pos,marks.begin(),marks.end());
         }
     } else if (personal) personal->rank(key,result,true);
     if (personal) personal->arrange(raw,result);
@@ -347,6 +364,7 @@ Choices Lexicon::lookup(const std::string& raw,const Personal* personal,Choices*
 
 void Session::clear() {
     context_=Context::none;
+    counted_=false;
     cursor_=selectionLength_=0;
     std::fill(raw_.begin(),raw_.end(),'\0');
     raw_.clear();
@@ -362,6 +380,8 @@ void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
     selectionLength_=moved && cursor_ ? cursor_ : raw_.size();
     if (selectionLength_<raw_.size() && raw_[selectionLength_-1]=='\'') --selectionLength_;
     choices_=lex.lookup(raw_.substr(0,selectionLength_),personal,&suggested_);
+    // 3w, 10k and 5g are units, not 我, 看 and 个.
+    if (counted_ && raw_.size()==1 && !lex.syllable(raw_)) choices_.clear();
 }
 std::size_t Session::length() const {
     auto size=raw_.size();
@@ -420,6 +440,7 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             return {false,{}};
         const bool number=context_==Context::number;
         context_=Context::none;
+        counted_=number && letter(c);
         if (digit) {
             context_=Context::number;
             return {false,{}};
@@ -482,6 +503,8 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         // With real Chinese candidates on screen, a key that selects nothing
         // must not replace the composition with its raw spelling.
         const bool chinese=!choices_.empty() && !suggested(offset_) && !latin && !domainStem(raw_);
+        // A lone letter before a symbol or a missing slot is code: c++, k8s, p0.
+        const bool lone=raw_.size()==1 && segments_.empty();
         // Only the actual built-in on the first page gets literal priority.
         // Manual pins, prefix selection and Chinese-first 'ai' retain 1..5.
         if (!offset_ && !choices_.empty() && cursor_==raw_.size() &&
@@ -503,14 +526,14 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
                 const auto index=offset_+(c==' '?0:static_cast<std::size_t>(c-'1'));
                 if (index<choices_.size()) return select(choices_[index],lex,personal);
             }
-            if (chinese) return {true,{}};
+            if (chinese && !lone) return {true,{}};
             // No such candidate. Do not discard a space or a version digit.
             return literal(c,digit);
         }
         if ((c=='.' || c==':') && (choices_.empty() || suggested(offset_) || latin ||
                                    domainStem(raw_)))
             return literal(c,true);
-        if (chinese && symbol(c) && selectionLength_==raw_.size())
+        if (chinese && !lone && symbol(c) && selectionLength_==raw_.size())
             return finish(choices_[offset_]+c);
     }
     const char* punct=nullptr;

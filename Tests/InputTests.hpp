@@ -36,6 +36,16 @@ inline void testInput(const pya::Lexicon& lex) {
     for (std::string stray:{"-","6","9","0","-60"}) check("nihao"+stray+" ","你好");
     check("nihao======\033","");
     check("shijian==========-----1","时间");
+    // One letter and Space gives the most common character.
+    check("w d z s ","我的在是");
+    check("w,","我，");
+    check("w2","为");
+    for (auto raw:{"c++","c#","k8s","p0","3w ","10k ","5g ","v2","i "}) check(raw,raw);
+    check("3ge ","3个");
+    // Arrows and emoji share the first page with ordinary words.
+    check("shang5xia5zuo5you5","↑↓←→");
+    check("you ","有");
+    check("ku4","😭");
     // Symbols finish the first candidate and Chinese input goes on.
     for (std::string mark:{"~","/","\"","<",">","[","]","^","*","+","%","&","|","#"})
         check("nihao"+mark+"women ","你好"+mark+"我们");

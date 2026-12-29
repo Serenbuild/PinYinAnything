@@ -67,6 +67,13 @@ for line in Path('Data/extras.tsv').read_text().splitlines():
         raise SystemExit('Invalid shortcut: '+key)
     shortcuts.add(key)
 print(len(shortcuts),'shortcuts checked')
+symbols=set()
+for line in Path('Data/symbols.tsv').read_text().splitlines():
+    key,*items=line.split('\t')
+    if not re.fullmatch('[a-z]+',key) or key in symbols or key in shortcuts or not 1<=len(items)<=2 or len(set(items))!=len(items) or any(re.search('[a-z一-鿿]',i) for i in items):
+        raise SystemExit('Invalid symbol: '+key)
+    symbols.add(key)
+print(len(symbols),'symbol spellings checked')
 
 for row in Path('Data/context.tsv').read_text().splitlines():
     if row.startswith('#'): continue
