@@ -11,7 +11,7 @@ int main() {
             assert(r.x>=safe.x && r.x+r.width<=safe.x+safe.width);
             assert(r.y>=safe.y && r.y+r.height<=safe.y+safe.height);
             assert(r.y+r.height<=line.y-5 || r.y>=line.y+line.height+5);
-            assert(r.width==408 && r.height==82);
+            assert(r.width==408 && r.height==60);
             assert(PYAPlaceCandidates(safe,line,490,r.width,scale).width>=490);
             ++count;
         }

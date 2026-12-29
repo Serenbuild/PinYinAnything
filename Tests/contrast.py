@@ -14,13 +14,14 @@ def color(name, mode):
     return luminance(int(args[mode if len(args)==2 else 0], 16))
 
 for mode in (0, 1):
-    for text, surface in [('ink','paper'),('hint','paper'),('onSelected','selected')]:
+    for text, surface in [('ink','paper'),('hint','paper'),('ink','selected'),('ink','hover')]:
         a, b = sorted((color(text,mode), color(surface,mode)))
         ratio = (b+.05)/(a+.05)
         print(('light','dark')[mode],text,round(ratio,2))
         if ratio < 7: raise SystemExit('Low candidate contrast')
 assert '.controlAccentColor' not in source
+# Numbers and page marks step back, but stay readable on every surface.
 for mode in (0, 1):
-    for text in ('ink','hint'):
-        a,b=sorted((color(text,mode),color('hover',mode)))
-        if (b+.05)/(a+.05)<4.5: raise SystemExit('Low hover contrast')
+    for text, surface in [('faint','paper'),('faint','hover'),('hint','hover'),('marker','selected')]:
+        a,b=sorted((color(text,mode),color(surface,mode)))
+        if (b+.05)/(a+.05)<4.5: raise SystemExit('Low contrast: '+text+' on '+surface)

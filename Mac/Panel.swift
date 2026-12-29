@@ -13,28 +13,26 @@ enum CandidateColors {
             rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
         }
     }
-    static let paper = pair(0xFFFBFC, 0x211C20)
-    static let ink = pair(0x39252E, 0xFFFBFC)
-    static let hint = pair(0x524850, 0xD0C6CC)
-    static let rule = pair(0xE8D4DD, 0x52444C)
-    static let hover = pair(0xFCE9F0, 0x48313D)
-    static let selected = rgb(0xA70D40)
-    static let onSelected = rgb(0xFFFFFF)
-    static let marker = pair(0xA70D40, 0xFF95B1)
+    // Rose Whisper in light and Moonlit Ink in dark, as in the sibling apps.
+    // The accent marks one thing only: the number of the current choice.
+    static let paper = pair(0xFFFBFC, 0x18181B)
+    static let ink = pair(0x39252E, 0xFAFAFA)
+    static let hint = pair(0x664B57, 0xB0B0BA)
+    static let faint = pair(0x8A6474, 0x9A9AA5)
+    static let rule = pair(0xE8D4DD, 0x3F3F46)
+    static let hover = pair(0xFFF1F6, 0x27272A)
+    static let selected = pair(0xF9E6ED, 0x34343A)
+    static let marker = pair(0xB91F46, 0xFAFAFA)
 }
 
 private final class CandidateSurface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         CandidateColors.paper.setFill()
-        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 15, yRadius: 15)
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 11, yRadius: 11)
         outline.fill()
         CandidateColors.rule.setStroke()
-        outline.lineWidth = 1
+        outline.lineWidth = 0.5
         outline.stroke()
-        if bounds.height > 50 {
-            CandidateColors.rule.setFill()
-            NSBezierPath(rect: NSRect(x: 15, y: 47, width: max(0, bounds.width - 30), height: 0.75)).fill()
-        }
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -121,17 +119,16 @@ private final class CandidateCell: NSView {
         selected = chosen
         let line = NSMutableAttributedString(string: "")
         if let index {
-            let number = String(index + 1) + (suggestion ? "·" : "") + "  "
+            let number = String(index + 1) + (suggestion ? "·" : "") + " "
             line.append(NSAttributedString(string: number, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                .foregroundColor: selected ? CandidateColors.onSelected : CandidateColors.hint,
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: selected ? CandidateColors.marker : CandidateColors.faint,
                 .baselineOffset: 1.0
             ]))
         }
         line.append(NSAttributedString(string: value, attributes: [
-            .font: NSFont.systemFont(ofSize: index == nil ? 13 : large ? 22 : 18, weight: selected ? .semibold : .regular),
-            .foregroundColor: selected ? CandidateColors.onSelected :
-                (index == nil ? CandidateColors.hint : CandidateColors.ink)
+            .font: NSFont.systemFont(ofSize: index == nil ? 12 : large ? 20 : 16, weight: selected ? .medium : .regular),
+            .foregroundColor: index == nil ? CandidateColors.hint : CandidateColors.ink
         ]))
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -141,30 +138,25 @@ private final class CandidateCell: NSView {
         needsDisplay = true
         isHidden = false
         natural = text.fittingSize
-        return ceil(natural.width) + 24
+        return ceil(natural.width) + 16
     }
 
     func place(_ rect: NSRect) {
         frame = rect
         let height = ceil(natural.height)
-        text.frame = NSRect(x: 6, y: floor((rect.height - height) / 2),
-                            width: max(0, rect.width - 12), height: height)
+        text.frame = NSRect(x: 4, y: floor((rect.height - height) / 2),
+                            width: max(0, rect.width - 8), height: height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 10, yRadius: 10)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
         if selected || hovering || pressed {
             (selected ? CandidateColors.selected : CandidateColors.hover).setFill()
             shape.fill()
         }
-        if selected {
-            let rim = NSBezierPath(roundedRect: bounds.insetBy(dx: 2.75, dy: 1.75), xRadius: 9, yRadius: 9)
-            NSColor.white.withAlphaComponent(pressed ? 0.8 : 0.17).setStroke()
-            rim.lineWidth = 1
-            rim.stroke()
-        } else if pressed {
-            CandidateColors.marker.setStroke()
-            shape.lineWidth = 1.5
+        if pressed {
+            CandidateColors.faint.setStroke()
+            shape.lineWidth = 1
             shape.stroke()
         }
     }
@@ -211,7 +203,6 @@ final class CandidateStrip: NSView {
         hovered = index
         if let index {
             cells[index].hovering = true
-            Motion.play(cells[index], "transform.translation.y", from: -1.5, to: 0)
         }
     }
     override func mouseMoved(with event: NSEvent) {
@@ -410,10 +401,10 @@ private final class PageButton: NSButton {
 }
 
 final class CandidateWindow: NSObject {
-    private let panel = NSPanel(width: 328, height: 82)
-    private let strip = CandidateStrip(frame: NSRect(x: 7, y: 7, width: 314, height: 38))
-    private lazy var reading = panel.label(font: .systemFont(ofSize: 14, weight: .medium))
-    private lazy var status = panel.label(font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium))
+    private let panel = NSPanel(width: 200, height: 60)
+    private let strip = CandidateStrip(frame: NSRect(x: 6, y: 5, width: 188, height: 30))
+    private lazy var reading = panel.label(font: .systemFont(ofSize: 12))
+    private lazy var status = panel.label(font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular))
     private let previous = PageButton(frame: .zero)
     private let next = PageButton(frame: .zero)
     private var anchor: NSRect?
@@ -427,12 +418,8 @@ final class CandidateWindow: NSObject {
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
         panel.contentView?.addSubview(strip)
-        let mark = panel.label(font: .systemFont(ofSize: 17, weight: .bold))
-        mark.stringValue = "ā"
-        mark.frame = NSRect(x: 15, y: 51, width: 17, height: 24)
-        mark.textColor = CandidateColors.marker
         status.alignment = .right
-        status.textColor = CandidateColors.hint
+        status.textColor = CandidateColors.faint
         reading.lineBreakMode = .byTruncatingHead
         for button in [previous, next] {
             let back = button === previous
@@ -442,8 +429,8 @@ final class CandidateWindow: NSObject {
             button.imagePosition = .imageOnly
             button.image = NSImage(systemSymbolName: back ? "chevron.left" : "chevron.right",
                                    accessibilityDescription: label)?.withSymbolConfiguration(
-                                       .init(pointSize: 11, weight: .semibold))
-            button.contentTintColor = CandidateColors.hint
+                                       .init(pointSize: 9, weight: .medium))
+            button.contentTintColor = CandidateColors.faint
             button.refusesFirstResponder = true
             button.toolTip = label
             button.target = self
@@ -483,7 +470,7 @@ final class CandidateWindow: NSObject {
         // More or larger candidates need room before they are shortened.
         let room = 648 * CGFloat(max(5, page.items.count)) / 5 * (large ? 1.2 : 1)
         let limit = min(room, safe.width)
-        let width = strip.configure(page, maxWidth: max(0, limit - 14), editable: editable,
+        let width = strip.configure(page, maxWidth: max(0, limit - 12), editable: editable,
                                     customized: customized, undoable: undoable, action: action)
         var hints = [String]()
         if page.atLimit { hints.append("已达上限") }
@@ -491,27 +478,23 @@ final class CandidateWindow: NSObject {
             page.partial.indices.contains(page.focus) && page.partial[page.focus]) { hints.append("选前段") }
         if undoable { hints.append("右键撤销") }
         let paged = page.pages > 1
-        if paged { hints.append("\(page.number) / \(page.pages)") }
+        // Nearly every spelling has more pages, so say where only after turning one.
+        if page.number > 1 { hints.append("\(page.number) / \(page.pages)") }
         status.stringValue = hints.joined(separator: "   ")
-        let controls: CGFloat = paged ? 58 : 15
+        let controls: CGFloat = paged ? 42 : 12
         let statusWidth = ceil(status.fittingSize.width) + 3
         let line = NSMutableAttributedString(string: page.displayReading, attributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
-            .foregroundColor: CandidateColors.ink
+            .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: CandidateColors.hint
         ])
         let chosen = page.prefix.utf16.count
         if page.cursor < page.reading.utf8.count {
             line.addAttribute(.foregroundColor, value: CandidateColors.marker,
                               range: NSRange(location: chosen + page.cursor, length: 1))
-        } else {
-            line.append(NSAttributedString(string: "│", attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-                .foregroundColor: CandidateColors.marker
-            ]))
         }
         reading.attributedStringValue = line
-        let header = ceil(reading.fittingSize.width) + statusWidth + controls + 48
-        let desired = min(limit, max(312, width + 14, header))
+        let header = ceil(reading.fittingSize.width) + statusWidth + controls + 28
+        let desired = min(limit, max(120, width + 12, header))
         func rect(_ r: NSRect) -> PYACandidateRect {
             PYACandidateRect(x: r.minX, y: r.minY, width: r.width, height: r.height)
         }
@@ -522,11 +505,11 @@ final class CandidateWindow: NSObject {
         next.isHidden = !paged
         previous.isEnabled = page.number > 1
         next.isEnabled = page.number < page.pages
-        previous.frame = NSRect(x: frame.width - 53, y: 49, width: 23, height: 27)
-        next.frame = previous.frame.offsetBy(dx: 23, dy: 0)
-        status.frame = NSRect(x: frame.width - controls - statusWidth, y: 54, width: statusWidth, height: 17)
-        reading.frame = NSRect(x: 36, y: 51, width: max(0, status.frame.minX - 44), height: 22)
-        strip.frame.size.width = max(0, frame.width - 14)
+        previous.frame = NSRect(x: frame.width - 42, y: 35, width: 18, height: 20)
+        next.frame = previous.frame.offsetBy(dx: 18, dy: 0)
+        status.frame = NSRect(x: frame.width - controls - statusWidth, y: 38, width: statusWidth, height: 14)
+        reading.frame = NSRect(x: 16, y: 37, width: max(0, status.frame.minX - 20), height: 16)
+        strip.frame.size.width = max(0, frame.width - 12)
         if frame != panel.frame { panel.setFrame(frame, display: false) }
         if !shown && !preparing { panel.orderFrontRegardless(); shown = true }
     }
@@ -547,8 +530,8 @@ final class CandidateWindow: NSObject {
 }
 
 final class ModeBadge {
-    private let panel = NSPanel(width: 58, height: 38)
-    private lazy var label = panel.label(font: .systemFont(ofSize: 16, weight: .semibold))
+    private let panel = NSPanel(width: 40, height: 28)
+    private lazy var label = panel.label(font: .systemFont(ofSize: 13, weight: .medium))
     private var serial = 0
 
     func hide() { panel.orderOut(nil) }
@@ -558,12 +541,12 @@ final class ModeBadge {
             ? NSScreen.screens.first { $0.frame.contains(caret.origin) } : nil
         guard let frame = (near ?? NSScreen.main)?.visibleFrame else { return }
         label.alignment = .center
-        label.frame = NSRect(x: 0, y: 8, width: 58, height: 23)
+        label.frame = NSRect(x: 0, y: 6, width: 40, height: 17)
         label.stringValue = english ? "EN" : "中"
-        var origin = NSPoint(x: frame.midX - 29, y: frame.minY + 64)
+        var origin = NSPoint(x: frame.midX - 20, y: frame.minY + 64)
         if near != nil {
-            origin = NSPoint(x: min(max(caret.minX, frame.minX + 8), frame.maxX - 66), y: caret.minY - 44)
-            if origin.y < frame.minY + 8 { origin.y = min(caret.maxY + 6, frame.maxY - 46) }
+            origin = NSPoint(x: min(max(caret.minX, frame.minX + 8), frame.maxX - 48), y: caret.minY - 34)
+            if origin.y < frame.minY + 8 { origin.y = min(caret.maxY + 6, frame.maxY - 36) }
         }
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()

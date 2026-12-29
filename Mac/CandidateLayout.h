@@ -14,10 +14,10 @@ static inline double PYAClamp(double x,double low,double high) {
 static inline PYACandidateRect PYAPlaceCandidates(
     PYACandidateRect safe, PYACandidateRect caret, double desiredWidth,
     double previousWidth, double scale) {
-    const double gap=6, height=fmin(82,safe.height);
+    const double gap=6, height=fmin(60,safe.height);
     // Only grow during a composition. The next one starts at natural width.
     double width=fmin(safe.width, fmax(previousWidth,ceil(desiredWidth/8)*8));
-    double x=caret.x-15, y=caret.y-gap-height;
+    double x=caret.x-18, y=caret.y-gap-height;
     if (!isfinite(caret.x) || !isfinite(caret.y) || !isfinite(caret.height)
         || (caret.width==0 && caret.height==0 && caret.x==0 && caret.y==0)) {
         x=safe.x+(safe.width-width)/2;
