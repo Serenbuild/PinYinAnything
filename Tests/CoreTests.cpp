@@ -51,7 +51,7 @@ int main() {
     if (failures) return 1;
     for (auto bad:{"","'","1","n''i","ni'","ni!hao","n'i","zzz","NI","你"})
         assert(lex.lookup(bad).empty());
-    assert(lex.lookup(std::string(65,'a')).empty());
+    assert(lex.lookup(std::string(limit+1,'a')).empty());
     Session s,t;
     auto type=[&](const std::string& raw){ for(char c:raw) assert(s.key(c,lex).handled); };
     type("nihao");

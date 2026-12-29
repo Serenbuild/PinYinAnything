@@ -15,15 +15,77 @@ final class InputController: IMKInputController {
         return AppLanguages.key(PYAHostBundleID(self))
     }
 
-    private func reset() {
+    // Whether the host currently shows our placeholder.
+    private var marked = false
+    // A held delete key that emptied the composition must not go on into the document.
+    private var holdingDelete = false
+    private var shield: DispatchWorkItem?
+
+    private func reset(_ sender: Any? = nil) {
         lastCandidateEdit = nil
         composition.reset()
+        endShield()
+        if marked {
+            marked = false
+            if let host = sender ?? client() { _ = PYAMark(host, .none) }
+        }
         candidates?.hide()
         badge?.hide()
     }
 
+    /// Leave unfinished input in the document instead of dropping it.
+    @discardableResult private func settle(_ sender: Any?) -> Bool {
+        guard let text = composition.pending, !PYASecureInput(), let host = sender ?? client() else {
+            reset(sender)
+            return true
+        }
+        // Clear first. The host may call commitComposition again while inserting.
+        composition.reset()
+        guard PYAInsert(host, text) else { reset(sender); return false }
+        marked = false
+        reset(sender)
+        return true
+    }
+
+    private func updateMark(_ sender: Any) {
+        if composition.active { marked = PYAMark(sender, .composing) }
+        else if marked {
+            marked = false
+            _ = PYAMark(sender, .none)
+        }
+    }
+
+    private func endShield() {
+        shield?.cancel()
+        shield = nil
+    }
+
+    // The key-up event is not available, so the invisible mark ends shortly
+    // after the last repeat instead.
+    private func swallowRepeat(_ sender: Any) {
+        endShield()
+        marked = PYAMark(sender, .shield)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.marked, !self.composition.active else { return }
+            self.reset(sender)
+        }
+        shield = work
+        let wait = max(0.15, NSEvent.keyRepeatInterval * 2 + 0.05)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    // Everything a focus change does to the composition, apart from IMK itself.
+    func begin(_ sender: Any?) {
+        reset(sender)
+        holdingDelete = false
+    }
+    func end(_ sender: Any?) {
+        settle(sender)
+        holdingDelete = false
+    }
+
     override func activateServer(_ sender: Any!) {
-        reset()
+        begin(sender)
         super.activateServer(sender)
         menuKey = nil
         localEnglish = nil
@@ -33,16 +95,19 @@ final class InputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
-        reset()
+        end(sender)
         menuKey = nil
         localEnglish = nil
         Runtime.shared?.store.flush()
         super.deactivateServer(sender)
     }
 
-    override func commitComposition(_ sender: Any!) { reset() }
+    override func commitComposition(_ sender: Any!) { settle(sender) }
     override func cancelComposition() { reset() }
-    override func hidePalettes() { reset() }
+    override func hidePalettes() {
+        candidates?.hide()
+        badge?.hide()
+    }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         let mask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged]
@@ -172,7 +237,7 @@ final class InputController: IMKInputController {
 
     @objc private func changeLanguage(_ sender: Any?) {
         guard let runtime = Runtime.shared else { return }
-        reset()
+        settle(nil)
         if let localEnglish { self.localEnglish = !localEnglish }
         else { runtime.english.toggle() }
         if badge == nil { badge = ModeBadge() }
@@ -189,8 +254,8 @@ final class InputController: IMKInputController {
         case 115: return composition.active ? UInt8(PYA_KEY_HOME) : nil
         case 119: return composition.active ? UInt8(PYA_KEY_END) : nil
         case 117: return composition.active ? UInt8(PYA_KEY_DELETE) : nil
-        case 116: return composition.active ? UInt8(PYA_KEY_PAGE_UP) : nil
-        case 121: return composition.active ? UInt8(PYA_KEY_PAGE_DOWN) : nil
+        case 116, 126: return composition.active ? UInt8(PYA_KEY_PAGE_UP) : nil
+        case 121, 125: return composition.active ? UInt8(PYA_KEY_PAGE_DOWN) : nil
         default:
             guard let bytes = event.characters?.utf8, bytes.count == 1,
                   let value = bytes.first, value >= 32, value < 127 else { return nil }
@@ -200,17 +265,18 @@ final class InputController: IMKInputController {
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let sender, let runtime = Runtime.shared, !PYASecureInput() else {
-            reset()
+            reset(sender)
             return false
         }
         let flags = event.modifierFlags
-        let shortcut = !flags.intersection([.command, .control, .option, .capsLock]).isEmpty
+        let shortcut = !flags.intersection([.command, .control, .option]).isEmpty
+        let caps = flags.contains(.capsLock)
         if event.type == .flagsChanged {
             if composition.shift(event.keyCode, down: flags.contains(.shift),
-                                 other: shortcut || flags.contains(.function), time: event.timestamp) {
+                                 other: shortcut || caps || flags.contains(.function), time: event.timestamp) {
                 // Only an explicit Shift tap can commit a pending literal on a mode change.
-                if !(localEnglish ?? runtime.english), let raw = composition.page?.reading {
-                    guard PYAInsert(sender, raw) else { return false }
+                if !(localEnglish ?? runtime.english) {
+                    guard settle(sender) else { return false }
                 }
                 changeLanguage(nil)
             }
@@ -219,10 +285,41 @@ final class InputController: IMKInputController {
 
         composition.cancelShift()
         guard event.type == .keyDown else { return false }
-        guard !(localEnglish ?? runtime.english), !shortcut, let byte = key(event) else {
-            reset()
+        let deleting = event.keyCode == 51 || event.keyCode == 117
+        if !event.isARepeat { holdingDelete = false }
+        else if deleting && holdingDelete && !composition.active {
+            swallowRepeat(sender)
+            return true
+        }
+        endShield()
+        guard !(localEnglish ?? runtime.english) else {
+            settle(sender)
             return false
         }
+        guard composition.active else {
+            guard !shortcut, !caps, let byte = key(event) else {
+                reset(sender)
+                return false
+            }
+            return press(byte, event, runtime, sender)
+        }
+        if deleting { holdingDelete = true }
+        if shortcut {
+            // Deleting by word or line only discards the composition itself.
+            if deleting { reset(sender); return true }
+            settle(sender)
+            return false
+        }
+        // Tab and function keys have no meaning here. Keep the composition.
+        guard let byte = key(event) else { return true }
+        if caps, (65...90).contains(byte & 0xDF) {
+            settle(sender)
+            return false
+        }
+        return press(byte, event, runtime, sender)
+    }
+
+    private func press(_ byte: UInt8, _ event: NSEvent, _ runtime: Runtime, _ sender: Any) -> Bool {
         lastCandidateEdit = nil
         let handled = composition.press(byte, engine: runtime.engine)
         return deliver(runtime, to: sender, handled: handled, time: event.timestamp)
@@ -270,23 +367,24 @@ final class InputController: IMKInputController {
             let learn = composition.learnable
             let index: Int64 = learn ? PYAGetIndex(sender) : -1
             guard PYAInsert(sender, text) else {
-                reset()
+                reset(sender)
                 return false
             }
+            marked = false
             if PYASecureInput() {
-                reset()
+                reset(sender)
                 return handled
             }
             if learn && composition.confirm(runtime.engine, caret: index, time: time) {
                 runtime.store.schedule()
             }
         }
+        updateMark(sender)
         presentCandidates(runtime, sender)
         return handled
     }
 
     private func presentCandidates(_ runtime: Runtime, _ sender: Any) {
-        // Position any suffix at the new caret after a partial commit.
         if let page = composition.page {
             if candidates == nil { candidates = CandidateWindow() }
             candidates?.show(page, caret: PYAGetCaret(sender),

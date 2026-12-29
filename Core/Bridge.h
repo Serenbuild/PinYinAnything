@@ -30,6 +30,9 @@ bool pya_restore(PYAEngine*, const uint8_t* bytes, size_t length);
 #define PYA_MAX_BYTES 524288
 bool pya_paused(const PYAEngine*);
 bool pya_stage_edit(PYAEngine*, int action, const char* key, const char* text);
+// Adds the bundled everyday words, only for spellings without any personal
+// entry or manual order. Returns how many were staged, never which.
+int pya_stage_common(PYAEngine*);
 bool pya_stage_import(PYAEngine*, const uint8_t* bytes, size_t length);
 const char* pya_staged_snapshot(PYAEngine*);
 void pya_finish_edit(PYAEngine*, bool commit);
@@ -47,6 +50,8 @@ bool pya_stage_candidate(PYASession*, PYAEngine*, int source, int destination);
 bool pya_refresh(PYASession*, PYAEngine*);
 bool pya_pick(PYASession*, PYAEngine*, int index);
 const char* pya_raw(const PYASession*);
+// Text already chosen for the front of this composition, not yet committed.
+const char* pya_prefix(const PYASession*);
 int pya_cursor(const PYASession*);
 int pya_selection_length(const PYASession*);
 const char* pya_commit(const PYASession*);
@@ -58,6 +63,7 @@ bool pya_suggested(const PYASession*, int index);
 int pya_offset(const PYASession*);
 int pya_page_size(void);
 int pya_limit(void);
+bool pya_at_limit(const PYASession*);
 const char* pya_candidate(const PYASession*, int index);
 #ifdef __cplusplus
 }

@@ -82,6 +82,7 @@ final class DictionaryPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate
         message.lineBreakMode = .byTruncatingTail
         place(message, 20, 51, 564, 20)
         _ = button("打开备份文件夹", #selector(openFolder), 15, 12, 146)
+        _ = button("加入常用词", #selector(addCommonWords), 162, 12, 118)
         _ = button("导入…", #selector(importBackup), 398, 12, 92)
         _ = button("导出…", #selector(exportBackup), 493, 12, 96)
         center()
@@ -183,6 +184,15 @@ final class DictionaryPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate
         phrase.stringValue = ""
         search.stringValue = ""
         reload("已添加并置顶。用空格或数字键选取短语。")
+    }
+
+    @objc private func addCommonWords() {
+        guard let result = store.addCommonWords() else {
+            message.stringValue = "没有加入新词。常用词已在词库中，或词库暂时无法保存。"
+            return
+        }
+        lastChange = result.change
+        reload("已加入 \(result.count) 个常用词，原有词条不变。关闭窗口前可撤销。")
     }
 
     private func editSelection(_ action: Int32) {

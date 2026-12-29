@@ -23,6 +23,7 @@ final class Engine {
         guard let bytes = pya_staged_snapshot(handle) else { return nil }
         return Data(bytes: bytes, count: strlen(bytes))
     }
+    func stageCommon() -> Int { Int(pya_stage_common(handle)) }
     func finishEdit(_ commit: Bool) { pya_finish_edit(handle, commit) }
     var count: Int { Int(pya_size(handle)) }
     var enabled: Bool {
@@ -46,14 +47,16 @@ struct CandidatePage {
     let cursor: Int
     let selectingPrefix: Bool
     var displayReading: String {
-        guard cursor < reading.count else { return reading }
-        return String(reading.prefix(cursor)) + "│" + String(reading.dropFirst(cursor))
+        guard cursor < reading.count else { return prefix + reading }
+        return prefix + String(reading.prefix(cursor)) + "│" + String(reading.dropFirst(cursor))
     }
     let items: [String]
     let suggestions: [Bool]
     let number: Int
     let pages: Int
     let atLimit: Bool
+    // Text already chosen for the front, still editable with Backspace.
+    var prefix = ""
 }
 
 final class Composition {
@@ -87,6 +90,12 @@ final class Composition {
         guard let text = pya_commit(handle), text.pointee != 0 else { return nil }
         return String(cString: text)
     }
+    private var prefix: String { pya_prefix(handle).map { String(cString: $0) } ?? "" }
+    /// What a focus change or a mode switch should leave in the document.
+    var pending: String? {
+        guard active, let raw = pya_raw(handle) else { return nil }
+        return prefix + String(cString: raw)
+    }
     var learnable: Bool { pya_learnable(handle) }
     func confirm(_ engine: Engine, caret: Int64, time: Double) -> Bool {
         pya_confirm(handle, engine.handle, caret, time)
@@ -108,6 +117,6 @@ final class Composition {
                              selectingPrefix: Int(pya_selection_length(handle)) < strlen(raw),
                              items: items, suggestions: hints,
                              number: 1 + offset / width, pages: (count + width - 1) / width,
-                             atLimit: strlen(raw) >= Int(pya_limit()))
+                             atLimit: pya_at_limit(handle), prefix: prefix)
     }
 }

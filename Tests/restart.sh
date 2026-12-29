@@ -22,6 +22,7 @@ ln -s "$root/Data" "$tmp/Data"
   ./check verify
   ./check rollback
 )
+bash Tests/host.sh
 echo "Per-app language and six-process dictionary migration, backup and rollback checks passed"
 
 # Only the disposable GitHub-hosted Mac gets an installation. Never touch a

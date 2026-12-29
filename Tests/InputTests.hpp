@@ -21,13 +21,25 @@ inline void testInput(const pya::Lexicon& lex) {
     for (auto raw:{"3.14","127.0.0.1:8080","10:30","v0.3.0","v2","gpt4","gpt-4",
                   "github.com","nihoa.com","xqpingshen.org","app.swift","chatgpt.com",
                   "qwen3.8","user.name@example.com","github.com/org/test?a=1&b=2","https://example.org:8080/a?q=2",
-                  "user@example.com","localhost:8080","Qwen3.8","zzzz ","zzzz!","nihao9",
-                  "zzzz4","nihao/","nihaoA","v0.4.0 ","api2","api1.test","llm3.2","gpu4","vscode2",
+                  "user@example.com","localhost:8080","Qwen3.8","zzzz ","zzzz!",
+                  "zzzz4","nihaoA","v0.4.0 ","api2","api1.test","llm3.2","gpu4","vscode2",
                   "baidu.com","zhihu.com","weixin.qq.com","taobao.com/item?id=3",
                   "/usr/local/bin/swift","~/Library/Application","_private.swift","--version",
                   "snake_case","camelCase()","api(x)","api=2","@someone","git@github.com:repo",
                   "https://nihao.com","git+ssh://example.org/test","src/main.swift"}) check(raw,raw);
-    check(std::string(90,'q'),std::string(90,'q'));
+    // Beyond the limit further letters are ignored, never dumped as raw text.
+    check(std::string(200,'q')+"\r",std::string(pya::limit,'q'));
+    const std::string sentence="womenjintianzaibangongshilitaolunleyixiaguanyuxiangmudejinzhanqingkuang";
+    assert(sentence.size()>64);
+    check(sentence+"\r",sentence);
+    // Keys that select nothing keep a Chinese composition on screen.
+    for (std::string stray:{"-","6","9","0","-60"}) check("nihao"+stray+" ","你好");
+    check("nihao======\033","");
+    check("shijian==========-----1","时间");
+    // Symbols finish the first candidate and Chinese input goes on.
+    for (std::string mark:{"~","/","\"","<",">","[","]","^","*","+","%","&","|","#"})
+        check("nihao"+mark+"women ","你好"+mark+"我们");
+    check("haha~haode ","哈哈~好的");
     // Short terms must work through the actual keystroke and space path.
     check("hq ","唤起");
     check("xqy ","详情页");
@@ -123,7 +135,13 @@ inline void testInput(const pya::Lexicon& lex) {
     check("nihao'shijie"+split+"1 ","你好世界");
     check("nihaoshijie"+split+", ","你好，世界");
     check("nihaoshijie"+split+"\r","nihaoshijie");
-    check("nihaoshijie"+split+" \033","你好");
+    check("nihaoshijie"+split+" \033","");
+    // A chosen prefix returns to pinyin before any committed text is touched.
+    check("nihaoshijie"+split+" "+std::string(6,'\b')+" ","你好");
+    check("nihaoshijie"+split+" "+std::string(6,'\b')+std::string(5,'\b'),"");
+    check("nihaoshijie"+split+" "+home+"\b"+char(PYA_KEY_END)+" ","你好世界");
+    check("nihao'shijie"+split+" "+home+"\b"+char(PYA_KEY_END)+"\r","nihao'shijie");
+    check("nihaoshijie"+split+" \r","你好shijie");
     check("nihao"+left+"@","niha@o");
     check(std::string("nihao")+char(PYA_KEY_PAGE_DOWN)+char(PYA_KEY_PAGE_UP)+" ","你好");
     pya::Session a,b;

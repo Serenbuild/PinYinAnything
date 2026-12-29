@@ -65,6 +65,8 @@ public:
     bool learning() const { return active && !stopped; }
     void pause(bool value) { stopped=value; invalidate(); }
     bool add(const std::string& key,const std::string& text);
+    // Lowest learned weight. An existing choice for a spelling always wins.
+    std::size_t seed(const std::vector<Pair>& list);
     bool erase(const std::string& key,const std::string& text);
     bool pin(const std::string& key,const std::string& text);
     bool unpin(const std::string& key,const std::string& text);

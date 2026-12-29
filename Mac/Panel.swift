@@ -486,9 +486,10 @@ final class CandidateWindow: NSObject {
             .font: NSFont.systemFont(ofSize: 14, weight: .medium),
             .foregroundColor: CandidateColors.ink
         ])
+        let chosen = page.prefix.utf16.count
         if page.cursor < page.reading.utf8.count {
             line.addAttribute(.foregroundColor, value: CandidateColors.marker,
-                              range: NSRange(location: page.cursor, length: 1))
+                              range: NSRange(location: chosen + page.cursor, length: 1))
         } else {
             line.append(NSAttributedString(string: "│", attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .medium),

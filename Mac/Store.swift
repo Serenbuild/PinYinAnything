@@ -221,6 +221,13 @@ final class PersonalStore {
               engine.stage(action, key: key, text: text), let after = commitStaged() else { return nil }
         return DictionaryChange(before: before, after: after)
     }
+    /// Merge the bundled everyday words. Only the number added is reported.
+    func addCommonWords() -> (change: DictionaryChange, count: Int)? {
+        guard available, let before = engine.snapshot() else { return nil }
+        let count = engine.stageCommon()
+        guard count > 0, let after = commitStaged() else { return nil }
+        return (DictionaryChange(before: before, after: after), count)
+    }
     func editCandidates(_ composition: Composition, from: Int, to: Int) -> DictionaryChange? {
         guard available, let before = engine.snapshot(),
               composition.stageMove(from, to: to, engine: engine),

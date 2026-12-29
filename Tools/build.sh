@@ -10,7 +10,7 @@ mkdir -p build
 rm -rf "$app"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
-cp Data/hanzi.tsv Data/words.tsv Data/everyday.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
+cp Data/hanzi.tsv Data/words.tsv Data/everyday.tsv Data/technical.tsv Data/extras.tsv Data/context.tsv Data/common.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 for locale in en zh-Hans; do
   mkdir -p "$res/$locale.lproj"
@@ -24,7 +24,7 @@ iconutil -c icns "$art/PinYinAnything.iconset" -o "$res/PinYinAnything.icns"
 cp "$art/PinTemplate.tiff" "$res/"
 iconutil -c iconset "$res/PinYinAnything.icns" -o "$art/Check.iconset"
 xcrun swift Tests/Icons.swift "$app" "$art/Check.iconset"
-bash Tools/compile.sh "$bin" Mac/Application.swift Mac/InputController.swift Mac/Panel.swift Mac/DictionaryPanel.swift
+bash Tools/compile.sh "$bin" Mac/Application.swift Mac/Runtime.swift Mac/InputController.swift Mac/Panel.swift Mac/DictionaryPanel.swift
 codesign --force --sign - --timestamp=none --entitlements Mac/Sandbox.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
 rm -f build/signed.plist

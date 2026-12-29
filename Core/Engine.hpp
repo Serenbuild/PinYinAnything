@@ -10,7 +10,7 @@
 
 namespace pya {
 using Choices = std::vector<std::string>;
-inline constexpr std::size_t limit = 64;
+inline constexpr std::size_t limit = 128;
 inline constexpr std::size_t pageSize = 5;
 
 class Lexicon {
@@ -44,6 +44,14 @@ struct Result {
     std::string commit;
 };
 class Session {
+public:
+    // A chosen prefix stays in the composition until everything is committed,
+    // so it can still be turned back into pinyin.
+    struct Segment {
+        std::string raw, text;
+        bool separated;
+    };
+private:
     // Keep just the kind of preceding input, never a copy of a URL or number.
     enum class Context { none, number, literal };
     Context context_ = Context::none;
@@ -52,6 +60,8 @@ class Session {
     Choices choices_, suggested_;
     std::size_t offset_ = 0;
     std::size_t cursor_=0, selectionLength_=0;
+    std::vector<Segment> segments_;
+    void reopen(const Lexicon& lex,const Personal* personal);
     void refresh(const Lexicon& lex,const Personal* personal,bool moved=false);
     Result select(std::string text,const Lexicon& lex,const Personal* personal);
     Result finish(std::string text);
@@ -61,6 +71,9 @@ public:
     void reload(const Lexicon& lex,const Personal* personal);
     Result pick(std::size_t index,const Lexicon& lex,const Personal* personal);
     const auto& raw() const { return raw_; }
+    // Letters typed so far, including those behind chosen prefixes.
+    std::size_t length() const;
+    const auto& segments() const { return segments_; }
     const auto& choices() const { return choices_; }
     bool suggested(std::size_t index) const {
         return index<choices_.size() &&

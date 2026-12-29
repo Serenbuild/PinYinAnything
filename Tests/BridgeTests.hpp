@@ -9,7 +9,7 @@ inline void testBridge() {
     assert(!pya_create("missing-directory"));
     auto* e=pya_create("Data");
     auto *s=pya_session(), *other=pya_session();
-    assert(e && s && other && pya_page_size()==5 && pya_limit()==64);
+    assert(e && s && other && pya_page_size()==5 && pya_limit()==128);
     auto type=[&](const std::string& keys) {
         for (auto c:keys) assert(pya_press(s,e,c));
     };
@@ -51,13 +51,40 @@ inline void testBridge() {
         type(std::string(6,PYA_KEY_LEFT));
         assert(pya_cursor(s)==7 && pya_selection_length(s)==7);
         type("2");
-        assert(std::string(pya_commit(s))=="事件" && std::string(pya_raw(s))=="shijie");
-        assert(pya_confirm(s,e,-1,i)==(i==1));
+        assert(!*pya_commit(s) && !pya_learnable(s));
+        assert(std::string(pya_prefix(s))=="事件" && std::string(pya_raw(s))=="shijie");
         type(" ");
-        assert(std::string(pya_commit(s))=="世界");
+        assert(std::string(pya_commit(s))=="事件世界" && !*pya_prefix(s) && pya_learnable(s));
+        // Both picks are learned together, only after the host took the text.
+        assert(pya_confirm(s,e,-1,i)==(i==1));
         pya_reset(s);
     }
-    assert(std::string(pya_snapshot(e))=="PYA1 1\nshijian\t事件\t2\nEND 1\n");
+    assert(std::string(pya_snapshot(e))=="PYA1 1\nshijian\t事件\t2\nshijie\t世界\t2\nEND 2\n");
+    // A prefix that was undone or cancelled teaches nothing.
+    pya_clear(e);
+    for (int i=0;i<3;++i) {
+        type("shijianshijie"+std::string(6,PYA_KEY_LEFT)+"2"+std::string(6,'\b'));
+        assert(!*pya_prefix(s) && std::string(pya_raw(s))=="shijian");
+        type(" ");
+        assert(std::string(pya_commit(s))=="时间");
+        pya_reset(s);
+        type("shijianshijie"+std::string(6,PYA_KEY_LEFT)+"2\033");
+        assert(!*pya_commit(s) && !*pya_prefix(s) && !pya_learnable(s) && !pya_confirm(s,e,-1,i));
+    }
+    assert(!pya_size(e));
+    // Everyday words fill gaps and never replace an existing choice.
+    const std::string own="PYA1 1\nxiansheng\t西安\t2\nEND 1\n";
+    assert(pya_restore(e,reinterpret_cast<const uint8_t*>(own.data()),own.size()));
+    const int added=pya_stage_common(e);
+    assert(added>200 && pya_size(e)==1);
+    pya_finish_edit(e,true);
+    assert(pya_size(e)==1+added && !pya_stage_common(e));
+    type("erji ");
+    assert(std::string(pya_commit(s))=="耳机");
+    type("xiansheng");
+    assert(std::string(pya_candidate(s,0))=="西安");
+    pya_reset(s);
+    assert(pya_restore(e,reinterpret_cast<const uint8_t*>(snapshot.data()),snapshot.size()));
     type("github.");
     assert(std::string(pya_commit(s))=="github." && !pya_learnable(s));
     assert(!pya_press(s,e,'c') && !*pya_raw(s));
@@ -162,9 +189,9 @@ inline void testCandidateEdits() {
     type(std::string(6,PYA_KEY_LEFT));
     edit(1,0);
     assert(pya_selection_length(s)==7 && pya_cursor(s)==7 && pya_pick(s,e,0));
-    assert(std::string(pya_commit(s))=="事件" && std::string(pya_raw(s))=="shijie");
+    assert(std::string(pya_prefix(s))=="事件" && std::string(pya_raw(s))=="shijie");
     type(" ");
-    assert(std::string(pya_commit(s))=="世界");
+    assert(std::string(pya_commit(s))=="事件世界");
     type("shijian");
     edit(0,PYA_RESET_ORDER);
     assert(!pya_customized(s,e) && list().front()=="时间");

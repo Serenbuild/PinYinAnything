@@ -70,6 +70,18 @@ bool Personal::add(const std::string& key,const std::string& text) {
     invalidate();
     return true;
 }
+std::size_t Personal::seed(const std::vector<Pair>& list) {
+    if (!active) return 0;
+    std::size_t added=0;
+    for (const auto& [key,word]:list) {
+        if (count-manual>=capacity) break;
+        if (!valid(key,word) || words.count(key) || positions.count(key)) continue;
+        words[key][word]=1;
+        ++count; ++added;
+    }
+    if (added) invalidate();
+    return added;
+}
 bool Personal::pin(const std::string& key,const std::string& text) {
     auto i=words.find(key);
     if (i==words.end() || !i->second.count(text)) return false;

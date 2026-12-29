@@ -14,13 +14,18 @@ for filename in ['Mac/Sandbox.entitlements', *sys.argv[1:]]:
 if p['InputMethodConnectionName'] != p['CFBundleIdentifier']+'_Connection':
     raise SystemExit('Unexpected IMK connection')
 blocked = re.compile(r'URLSession|NSURLConnection|NWConnection|CFNetwork|UIPasteboard|NSPasteboard|AVCapture|CGEventTap|'
-    r'addGlobalMonitor|AXUIElement|NSLog|os_log|setMarkedText|'
+    r'addGlobalMonitor|AXUIElement|NSLog|os_log|'
     r'UserDefaults|ofstream|fopen|std::c(?:out|err)|'
     r'\b(?:socket|connect|sendto|getaddrinfo|system|popen|printf)\s*\(')
 for name in ['Core','Mac']:
     for f in Path(name).rglob('*'):
         if f.suffix in {'.hpp','.h','.c','.cc','.cpp','.swift','.m','.mm'}:
             source=f.read_text()
+            # Marked text may only carry the fixed placeholders in PYAMark.
+            if f!=Path('Mac/HostGuard.m') and 'setMarkedText' in source or source.count('setMarkedText')>1:
+                raise SystemExit(f'Unexpected marked text in {f}')
+            if f==Path('Mac/HostGuard.m') and 'kind==PYAMarkComposing ? @"\\u3000" : kind==PYAMarkShield ? @"\\u200B" : @"";' not in source:
+                raise SystemExit('Unexpected marked text content')
             if f!=Path('Mac/Store.swift') and re.search(r'FileManager|\bwrite\s*\(|Data\(contentsOf:|writeToURL:|writeToFile:|dataWithContentsOfURL:|URLWithString:',source):
                 raise SystemExit(f'Unexpected storage API in {f}')
             if f==Path('Mac/Store.swift') and ('try bytes.write(to: temp, options: .atomic)' not in source or 'Darwin.rename(temp.path, file.path)' not in source or source.count('.write(')!=1):
@@ -44,6 +49,16 @@ for name in ['hanzi','words','technical','everyday']:
                 raise SystemExit('Check phrase: '+text)
             words.add((key,text))
 print(len(set(c for _,c in pairs)), 'characters,',len(words),'phrases checked')
+
+common=set()
+for line in Path('Data/common.tsv').read_text().splitlines():
+    if line.startswith('#'): continue
+    key,text=line.split('\t')
+    readings=key.split("'")
+    if key.replace("'",'') in common or not 2<=len(text)<=6 or len(text)!=len(readings) or not all(x in pairs for x in zip(readings,text)):
+        raise SystemExit('Check everyday word: '+text)
+    common.add(key.replace("'",''))
+print(len(common),'optional everyday words checked')
 
 shortcuts=set()
 for line in Path('Data/extras.tsv').read_text().splitlines():

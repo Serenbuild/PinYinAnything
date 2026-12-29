@@ -24,6 +24,11 @@ constexpr std::size_t beam = 8;
 bool letter(char c) { return c >= 'a' && c <= 'z'; }
 bool capital(char c) { return c>='A' && c<='Z'; }
 bool numeric(char c) { return c>='0' && c<='9'; }
+// Symbols that end a Chinese word. Identifiers and addresses keep _ and @.
+bool symbol(char c) {
+    static const std::string symbols="~/\"<>[]{}^$*+%&|#`";
+    return c && symbols.find(c)!=std::string::npos;
+}
 bool namedSegment(const std::string& raw,std::size_t cursor) {
     if (!cursor) return false;
     auto start=raw.rfind('\'',cursor-1);
@@ -279,6 +284,8 @@ void Session::clear() {
     cursor_=selectionLength_=0;
     std::fill(raw_.begin(),raw_.end(),'\0');
     raw_.clear();
+    for (auto& part:segments_) std::fill(part.raw.begin(),part.raw.end(),'\0');
+    segments_.clear();
     choices_.clear();
     suggested_.clear();
     offset_=0;
@@ -289,6 +296,20 @@ void Session::refresh(const Lexicon& lex,const Personal* personal,bool moved) {
     selectionLength_=moved && cursor_ ? cursor_ : raw_.size();
     if (selectionLength_<raw_.size() && raw_[selectionLength_-1]=='\'') --selectionLength_;
     choices_=lex.lookup(raw_.substr(0,selectionLength_),personal,&suggested_);
+}
+std::size_t Session::length() const {
+    auto size=raw_.size();
+    for (const auto& part:segments_) size+=part.raw.size()+part.separated;
+    return size;
+}
+// Turn the last chosen prefix back into pinyin and offer its candidates again.
+void Session::reopen(const Lexicon& lex,const Personal* personal) {
+    auto last=std::move(segments_.back());
+    segments_.pop_back();
+    cursor_=last.raw.size();
+    if (last.separated && !raw_.empty()) last.raw+='\'';
+    raw_.insert(0,last.raw);
+    refresh(lex,personal,true);
 }
 void Session::reload(const Lexicon& lex,const Personal* personal) {
     const auto page=offset_;
@@ -302,15 +323,20 @@ Result Session::pick(std::size_t index,const Lexicon& lex,const Personal* person
 Result Session::select(std::string text,const Lexicon& lex,const Personal* personal) {
     if (selectionLength_==raw_.size()) return finish(std::move(text));
     auto cut=selectionLength_;
-    if (raw_[cut]=='\'') ++cut;
-    raw_.erase(0,cut);
+    const bool separated=raw_[cut]=='\'';
+    segments_.push_back({raw_.substr(0,cut),std::move(text),separated});
+    raw_.erase(0,cut+separated);
     cursor_=raw_.size();
     refresh(lex,personal);
-    return {true,std::move(text)};
+    return {true,{}};
 }
 Result Session::finish(std::string text) {
+    // An empty result cancels the whole composition, chosen prefixes included.
+    std::string output;
+    if (!text.empty()) for (const auto& part:segments_) output+=part.text;
+    output+=text;
     clear();
-    return {true,std::move(text)};
+    return {true,std::move(output)};
 }
 Result Session::literal(char suffix, bool more) {
     auto value=raw_;
@@ -341,7 +367,9 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
     const bool identifier=(upper && cursor_ && raw_[cursor_-1]=='\'') ||
         ((upper || digit) && namedSegment(raw_,cursor_));
     if (letter(c) || identifier || (c=='\'' && !raw_.empty())) {
-        if (raw_.size()>=limit || (c=='\'' && (!cursor_ || raw_[cursor_-1]=='\'' ||
+        // Never turn a long sentence into raw pinyin. The window shows the limit.
+        if (length()>=limit) return {true,{}};
+        if ((c=='\'' && (!cursor_ || raw_[cursor_-1]=='\'' ||
                                                (cursor_<raw_.size() && raw_[cursor_]=='\''))))
             return literal(c,true);
         raw_.insert(cursor_,1,c);
@@ -367,19 +395,27 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
         }
         if (c=='\b' || c==PYA_KEY_DELETE) {
             if (c=='\b' && cursor_) raw_.erase(--cursor_,1);
-            if (c==PYA_KEY_DELETE && cursor_<raw_.size()) raw_.erase(cursor_,1);
-            refresh(lex,personal);
+            else if (c==PYA_KEY_DELETE && cursor_<raw_.size()) raw_.erase(cursor_,1);
+            else if (c=='\b' && !segments_.empty()) {
+                reopen(lex,personal);
+                return {true,{}};
+            }
+            if (raw_.empty() && !segments_.empty()) reopen(lex,personal);
+            else refresh(lex,personal);
             return {true,{}};
         }
         // Custom expansions require intentional selection. Never expand a
         // private phrase just because a URL or a sentence contains its code.
         if (personal && personal->enabled() && offset_<choices_.size() && personal->isManual(
                 raw_.substr(0,selectionLength_),choices_[offset_]) &&
-            (c=='.' || c==':' || c==',' || c=='!' || c=='?' || c==';' || c=='(' || c==')' || c=='\\'))
-            return literal(c,c=='.' || c==':');
+            (c=='.' || c==':' || c==',' || c=='!' || c=='?' || c==';' || c=='(' || c==')' || c=='\\' || symbol(c)))
+            return literal(c,c=='.' || c==':' || symbol(c));
         const bool latin=!choices_.empty() && !choices_.front().empty()
             && static_cast<unsigned char>(choices_.front()[0])<128
             && choices_.front().find(' ')==std::string::npos;
+        // With real Chinese candidates on screen, a key that selects nothing
+        // must not replace the composition with its raw spelling.
+        const bool chinese=!choices_.empty() && !suggested(offset_) && !latin && !domainStem(raw_);
         // Only the actual built-in on the first page gets literal priority.
         // Manual pins, prefix selection and Chinese-first 'ai' retain 1..5.
         if (!offset_ && !choices_.empty() && cursor_==raw_.size() &&
@@ -395,17 +431,21 @@ Result Session::key(char c, const Lexicon& lex,const Personal* personal) {
             offset_+=pageSize;
             return {true,{}};
         }
+        if ((c=='-' || c=='=') && chinese) return {true,{}};
         if (c==' ' || digit) {
             if (c==' ' || (c>='1' && c<='5')) {
                 const auto index=offset_+(c==' '?0:static_cast<std::size_t>(c-'1'));
                 if (index<choices_.size()) return select(choices_[index],lex,personal);
             }
+            if (chinese) return {true,{}};
             // No such candidate. Do not discard a space or a version digit.
             return literal(c,digit);
         }
         if ((c=='.' || c==':') && (choices_.empty() || suggested(offset_) || latin ||
                                    domainStem(raw_)))
             return literal(c,true);
+        if (chinese && symbol(c) && selectionLength_==raw_.size())
+            return finish(choices_[offset_]+c);
     }
     const char* punct=nullptr;
     switch (c) {
