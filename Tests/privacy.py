@@ -34,7 +34,7 @@ for name in ['Core','Mac']:
 print('Sandbox allowlist and source checks passed')
 pairs=set()
 words=set()
-for name in ['hanzi','words','technical','everyday']:
+for name in ['hanzi','words','technical','everyday','lexicon','idioms']:
     for line in Path('Data/'+name+'.tsv').read_text().splitlines():
         if line.startswith('#'): continue
         key, text, score=line.split('\t')
@@ -59,6 +59,11 @@ for line in Path('Data/common.tsv').read_text().splitlines():
         raise SystemExit('Check everyday word: '+text)
     common.add(key.replace("'",''))
 print(len(common),'optional everyday words checked')
+for line in Path('Data/parts.tsv').read_text().splitlines():
+    if line.startswith('#'): continue
+    key, text, score=line.split('\t')
+    if not re.fullmatch("[a-z]+('[a-z]+)+",key) or len(text)!=1 or not 0<int(score)<=250:
+        raise SystemExit('Invalid component row')
 
 shortcuts=set()
 for line in Path('Data/extras.tsv').read_text().splitlines():

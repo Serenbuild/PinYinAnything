@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace pya {
@@ -14,9 +15,9 @@ namespace pya {
 class ContextModel {
     using Key=std::uint64_t;
     std::unordered_map<Key,unsigned> counts_;
-    static Key pair(const std::string& left,std::size_t n,const std::string& right) {
+    static Key pair(std::string_view left,std::size_t n,std::string_view right) {
         // Each lexicon character occupies three UTF-8 bytes and fits in 16 bits.
-        auto pack=[](const std::string& s,std::size_t i,std::size_t end) {
+        auto pack=[](std::string_view s,std::size_t i,std::size_t end) {
             Key value=0;
             for (;i+2<end;i+=3) {
                 const auto* b=reinterpret_cast<const unsigned char*>(s.data()+i);
@@ -47,7 +48,7 @@ public:
         }
         if (!in.eof() || counts_.empty()) throw std::runtime_error("Missing context data");
     }
-    int score(const std::string& left,const std::string& right) const {
+    int score(std::string_view left,std::string_view right) const {
         for (auto n:{6u,3u}) {
             if (left.size()<n || static_cast<unsigned char>(left[left.size()-n])<128) continue;
             auto it=counts_.find(pair(left,n,right));

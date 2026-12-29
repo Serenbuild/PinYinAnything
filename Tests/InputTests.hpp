@@ -18,14 +18,14 @@ inline void testInput(const pya::Lexicon& lex) {
             assert(false);
         }
     };
-    for (auto raw:{"3.14","127.0.0.1:8080","10:30","v0.3.0","v2","gpt4","gpt-4",
+    for (auto raw:{"3.14","127.0.0.1:8080","10:30","v0.3.0","gpt4","gpt-4",
                   "github.com","nihoa.com","xqpingshen.org","app.swift","chatgpt.com",
                   "qwen3.8","user.name@example.com","github.com/org/test?a=1&b=2","https://example.org:8080/a?q=2",
-                  "user@example.com","localhost:8080","Qwen3.8","zzzz ","zzzz!",
-                  "zzzz4","nihaoA","v0.4.0 ","api2","api1.test","llm3.2","gpu4","vscode2",
+                  "user@example.com","localhost:8080","Qwen3.8","zzzx ","zzzx!",
+                  "zzzx4","nihaoA","v0.4.0 ","api2","api1.test","llm3.2","gpu4","vscode2",
                   "baidu.com","zhihu.com","weixin.qq.com","taobao.com/item?id=3",
-                  "/usr/local/bin/swift","~/Library/Application","_private.swift","--version",
-                  "snake_case","camelCase()","api(x)","api=2","@someone","git@github.com:repo",
+                  "/usr/local/bin/swift","~/Library/Application","--version",
+                  "snake_case","camelCase()","api(x)","api=2","git@github.com:repo",
                   "https://nihao.com","git+ssh://example.org/test","src/main.swift"}) check(raw,raw);
     // Beyond the limit further letters are ignored, never dumped as raw text.
     check(std::string(200,'q')+"\r",std::string(pya::limit,'q'));
@@ -34,22 +34,50 @@ inline void testInput(const pya::Lexicon& lex) {
     check(sentence+"\r",sentence);
     // Keys that select nothing keep a Chinese composition on screen.
     for (std::string stray:{"-","6","9","0","-60"}) check("nihao"+stray+" ","你好");
-    check("nihao======\033","");
-    check("shijian==========-----1","时间");
+    check("nihao"+std::string(200,'=')+"\033","");
+    check("shijian"+std::string(200,'=')+std::string(200,'-')+"1","时间");
     // One letter and Space gives the most common character.
     check("w d z s ","我的在是");
     check("w,","我，");
     check("w2","为");
-    for (auto raw:{"c++","c#","k8s","p0","3w ","10k ","5g ","v2","i "}) check(raw,raw);
+    for (auto raw:{"c++","c#","k8s","p0","3w ","10k ","5g ","i "}) check(raw,raw);
     check("3ge ","3个");
     // Arrows and emoji share the first page with ordinary words.
     check("shang5xia5zuo5you5","↑↓←→");
     check("you ","有");
     check("ku4","😭");
     // Symbols finish the first candidate and Chinese input goes on.
-    for (std::string mark:{"~","/","\"","<",">","[","]","^","*","+","%","&","|","#"})
+    for (std::string mark:{"~","/","{","}","*","+","%","&","|","#"})
         check("nihao"+mark+"women ","你好"+mark+"我们");
     check("haha~haode ","哈哈~好的");
+    // Punctuation that Chinese text needs, alone and after a candidate.
+    check("\"nihao\"","“你好”");
+    check("<shijie>^_","《世界》……——");
+    check("[nihao]$","【你好】￥");
+    check("nihao_shijie ","你好——世界");
+    check("@zhangsan ","@张三");
+    // Ranges after a number go on in Chinese.
+    check("3-4tian ","3-4天");
+    check("10~20ge ","10~20个");
+    check("1/2","1/2");
+    check("2026-12-29","2026-12-29");
+    // An unfinished last syllable already has candidates.
+    check("wom ","我们");
+    check("nih,","你好，");
+    check("xiaw ","下午");
+    for (auto raw:{"hello ","docker ","zzzx ","test ","es6","and/","and ","set ","log ","app.js"}) check(raw,std::string(raw)=="docker " ? "Docker" : std::string(raw)=="and " ? "and" : std::string(raw)=="set " ? "set" : std::string(raw)=="log " ? "log" : raw);
+    // Everyday words that used to be missing.
+    check("shenji ","审计");
+    check("renmen ","人们");
+    check("wangshang ","网上");
+    check("laoshi ","老师");
+    check("woxianqushuijiaole ","我先去睡觉了");
+    // Front words and characters stay reachable by paging.
+    check("nihaoshijie4 ","你好世界");
+    check("nihaoshijie4\b\033","");
+    check("lue ","略");
+    check("celue ","策略");
+    check("nuedai ","虐待");
     // Short terms must work through the actual keystroke and space path.
     check("hq ","唤起");
     check("xqy ","详情页");
@@ -153,11 +181,25 @@ inline void testInput(const pya::Lexicon& lex) {
     check("nihao'shijie"+split+" "+home+"\b"+char(PYA_KEY_END)+"\r","nihao'shijie");
     check("nihaoshijie"+split+" \r","你好shijie");
     check("nihao"+left+"@","niha@o");
+    // A mark goes with the front part instead of splitting the raw pinyin.
+    check("nihao"+left+left+left+"\" ","你“好");
+    check("nihao"+left+left+left+"/ ","你/好");
+    // Undoing a part with a quotation mark, or cancelling, gives its turn back.
+    check("nihao"+left+left+left+"\"\b\b\b\"","你“");
+    check("nihao"+left+left+left+"\"\x1b\"","“");
+    // Nothing is left behind a trailing separator, so the word is complete.
+    check("nihao'"+left+" ","你好");
     check(std::string("nihao")+char(PYA_KEY_PAGE_DOWN)+char(PYA_KEY_PAGE_UP)+" ","你好");
     pya::Session a,b;
     for (char c:std::string("github.")) a.key(c,lex);
     assert(b.key('.',lex).commit=="。");
     a.clear();
     assert(a.key('.',lex).commit=="。");
+    // Nor does Backspace in a new document undo a mark from the last one.
+    a.restart();
+    a.key('"',lex);
+    a.restart();
+    a.key('\b',lex);
+    assert(a.key('"',lex).commit=="“");
     std::cout<<"Literal, numeric, punctuation and shortcut checks passed\n";
 }

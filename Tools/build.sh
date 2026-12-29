@@ -10,7 +10,10 @@ mkdir -p build
 rm -rf "$app"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp Mac/Info.plist "$app/Contents/"
-cp Data/hanzi.tsv Data/words.tsv Data/everyday.tsv Data/technical.tsv Data/extras.tsv Data/symbols.tsv Data/context.tsv Data/common.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
+# The app maps one prebuilt dictionary instead of parsing the text files.
+xcrun clang++ -std=c++17 -O2 -Wall -Wextra Tools/pack.cpp Core/Pack.cpp -o build/pack
+build/pack Data "$res/lexicon.pack"
+cp Data/AOSP-NOTICE.txt Data/JIEBA-LICENSE.txt Data/CHAIZI-NOTICE.txt Data/extras.tsv Data/symbols.tsv Data/context.tsv Data/common.tsv Data/UNICODE-LICENSE.txt LICENSE "$res/"
 plutil -lint "$app/Contents/Info.plist"
 for locale in en zh-Hans; do
   mkdir -p "$res/$locale.lproj"

@@ -95,6 +95,16 @@ inline void testDictionaryBounds() {
             assert(p.restore(bytes));
         } else assert(p.snapshot()==bytes);
     }
+    // Hiding a candidate shown away from its stored place must not give two
+    // words one place. Such a dictionary could not be loaded again.
+    Personal order;
+    order.enable(true);
+    assert(order.customize("shi",{"是","时","事","十","使","市"},1,2,0,6));
+    std::vector<std::string> fewer{"是","使","十","市"};
+    order.arrange("shi",fewer);
+    assert(order.dismiss("shi",fewer[3],true,3) && p.restore(order.snapshot()));
+    assert(order.dismiss("shi","时",true,0) && p.restore(order.snapshot()));
+    assert(p.restore(bytes));
     Personal full;
     Fragment f;
     for (int i=0;i<4096;i++){

@@ -44,7 +44,7 @@ jobs:
           bash Tests/trace.sh
       - name: Check memory, leaks and undefined behavior
         run: |
-          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all Core/Engine.cpp Core/Personal.cpp Core/Bridge.cpp Tests/CoreTests.cpp -o build/sanitized
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all Core/Engine.cpp Core/Pack.cpp Core/Cells.cpp Core/Modes.cpp Core/Personal.cpp Core/Bridge.cpp Tests/CoreTests.cpp -o build/sanitized
           ./build/sanitized
   registration-27:
     runs-on: xcode-27

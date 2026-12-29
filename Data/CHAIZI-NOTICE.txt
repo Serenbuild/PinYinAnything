@@ -1,0 +1,6 @@
+Data/parts.tsv is derived from chaizi-jt.txt of 開放詞典 / kaifangcidian.com
+(https://github.com/kfcd/chaizi), licensed under CC BY 3.0:
+http://creativecommons.org/licenses/by/3.0/
+
+Changes: components were replaced by their pinyin, and characters or
+components outside this project's character list were left out.

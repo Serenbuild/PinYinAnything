@@ -66,6 +66,10 @@ public:
     bool promote(const std::string& key,const std::string& word);
     bool dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index);
     bool resetPositions(const std::string& key);
+    // Drops one hide or order rule and keeps the word itself as it is.
+    bool release(const std::string& key,const std::string& word);
+    // Learned words whose spelling continues with at most four more letters.
+    std::vector<std::string> begun(const std::string& typed) const;
     bool customized(const std::string& key) const { return active && positions.count(key); }
     bool paused() const { return stopped; }
     bool learning() const { return active && !stopped; }
@@ -81,6 +85,7 @@ public:
     static bool valid(const std::string& key,const std::string& word);
     bool enabled() const { return active; }
     std::size_t size() const { return count; }
+    bool empty() const { return !active || !count; }
     void enable(bool value) { active=value; invalidate(); }
     void clear() { words.clear(); pins.clear(); positions.clear(); count=manual=0; invalidate(); }
     // The caller supplies confirmed selections only. No document text is read.

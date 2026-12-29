@@ -5,7 +5,7 @@ out="$1"
 shift
 objects=$(mktemp -d)
 trap 'rm -rf "$objects"' EXIT
-for part in Engine Personal Bridge; do
+for part in Engine Pack Cells Modes Personal Bridge; do
   xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=13.0 \
     -c "Core/$part.cpp" -o "$objects/$part.o"
 done

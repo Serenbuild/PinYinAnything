@@ -26,6 +26,44 @@ struct DictionaryChange {
     let after: Data
 }
 
+/// Hidden and hand-placed candidates, stored beside the words.
+struct OrderRule {
+    let key: String
+    let text: String
+    let slot: Int // Negative when hidden.
+
+    static func list(_ snapshot: Data) -> [OrderRule] {
+        String(decoding: snapshot, as: UTF8.self).split(separator: "\n").compactMap { line in
+            let f = line.dropFirst().split(separator: "\t")
+            guard line.hasPrefix("@"), f.count == 3, let slot = Int(f[2]) else { return nil }
+            return OrderRule(key: String(f[0]), text: String(f[1]), slot: slot)
+        }
+    }
+}
+
+/// How candidates look and which punctuation is typed. No words or habits.
+struct DisplaySettings: Equatable {
+    static let widths = [5, 7, 9]
+    var width = 5
+    var large = false
+    var plain = false
+    var quick = false // ; and ' choose the second and third candidate.
+    var paging = 0 // Besides - and =: 1 for , and . or 2 for [ and ].
+
+    init() {}
+    init?(_ bytes: Data) {
+        let b = [UInt8](bytes)
+        guard b.count == 3 || (b.count == 5 && b[3] < 2 && b[4] < 3), Self.widths.contains(Int(b[0])), b[1] < 2, b[2] < 2 else { return nil }
+        width = Int(b[0]); large = b[1] == 1; plain = b[2] == 1
+        if b.count == 5 { quick = b[3] == 1; paging = Int(b[4]) }
+    }
+    /// Three bytes unless needed, which version 0.9.8 can still read.
+    var bytes: Data {
+        let base: [UInt8] = [UInt8(width), large ? 1 : 0, plain ? 1 : 0]
+        return Data(quick || paging != 0 ? base + [quick ? 1 : 0, UInt8(paging)] : base)
+    }
+}
+
 /// The only file adapter. Read PYA1, PYA2 and PYA3 at the original private path.
 enum WordFile {
     static func location(testing: Bool = false) throws -> URL {
@@ -67,8 +105,8 @@ enum WordFile {
         return engine.restore(bytes)
     }
 
-    static func save(_ bytes: Data, to file: URL) -> Bool {
-        guard !bytes.isEmpty, bytes.count <= Int(PYA_MAX_BYTES) + 64 else { return false }
+    static func save(_ bytes: Data, to file: URL, limit: Int = Int(PYA_MAX_BYTES) + 64) -> Bool {
+        guard !bytes.isEmpty, bytes.count <= limit else { return false }
         // Set permissions before the final rename. A failed write or chmod
         // must leave the old destination and the in-memory model untouched.
         let temp = file.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
@@ -97,7 +135,7 @@ enum WordFile {
         guard let dir = folder(beside: file),
               let items = try? FileManager.default.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
-        return items.filter { $0.pathExtension == "pya" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        return items.filter { ["pya", "scel"].contains($0.pathExtension) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
     static let magic = Data("PYA-BACKUP-1\n".utf8)
@@ -115,7 +153,29 @@ enum WordFile {
     }
 
     static func unpack(_ url: URL, beside file: URL) -> Data? {
-        guard let dir = folder(beside: file), url.pathExtension == "pya",
+        let start = magic.count + 32
+        guard url.pathExtension == "pya", let data = exchange(url, beside: file, limit: Int(PYA_MAX_BYTES) + start),
+              data.count > start, data.starts(with: magic) else { return nil }
+        let bytes = Data(data.dropFirst(start))
+        guard Data(SHA256.hash(data: bytes)) == data[magic.count..<start] else { return nil }
+        return bytes
+    }
+
+    static let cellLimit = 8 << 20
+    static func cellFile(beside file: URL) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent("Cells.v1")
+    }
+    /// Imported lists, or nil without any.
+    static func cells(beside file: URL) -> Data? {
+        let url = cellFile(beside: file)
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? NSNumber, size.intValue <= cellLimit else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    static func exchange(_ url: URL, beside file: URL, limit maxSize: Int) -> Data? {
+        guard let dir = folder(beside: file),
               url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path else { return nil }
         // Keep both the folder and leaf inside the sandbox. Never follow a
         // symlink or block on a pipe. Bound the read even if the file grows.
@@ -127,15 +187,11 @@ enum WordFile {
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
-        let start = magic.count + 32
-        let maxSize = Int(PYA_MAX_BYTES) + start
         guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
-              info.st_nlink == 1, info.st_size > start, info.st_size <= maxSize,
+              info.st_nlink == 1, info.st_size > 0, info.st_size <= maxSize,
               let data = try? handle.read(upToCount: maxSize + 1),
-              data.count == info.st_size, data.starts(with: magic) else { return nil }
-        let bytes = Data(data.dropFirst(start))
-        guard Data(SHA256.hash(data: bytes)) == data[magic.count..<start] else { return nil }
-        return bytes
+              data.count == info.st_size else { return nil }
+        return data
     }
 
     // One independent byte. Do not migrate or rewrite Personal.v1 when
@@ -144,12 +200,21 @@ enum WordFile {
         file.deletingLastPathComponent().appendingPathComponent("Fuzzy.v1")
     }
     static func fuzzy(beside file: URL) -> Bool {
-        let url = fuzzyFile(beside: file)
+        small(fuzzyFile(beside: file), size: 1) == Data([1])
+    }
+    static func displayFile(beside file: URL) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent("Display.v1")
+    }
+    static func display(beside file: URL) -> DisplaySettings {
+        (small(displayFile(beside: file), size: 3) ?? small(displayFile(beside: file), size: 5))
+            .flatMap(DisplaySettings.init) ?? DisplaySettings()
+    }
+    private static func small(_ url: URL, size: Int) -> Data? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               attrs[.type] as? FileAttributeType == .typeRegular,
               (attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600,
-              (attrs[.size] as? NSNumber)?.intValue == 1 else { return false }
-        return (try? Data(contentsOf: url)) == Data([1])
+              (attrs[.size] as? NSNumber)?.intValue == size else { return nil }
+        return try? Data(contentsOf: url)
     }
     static func selfTest(_ engine: Engine) -> Bool {
         guard let file = try? location(testing: true) else { return false }
@@ -178,11 +243,17 @@ final class PersonalStore {
     private var revision: UInt64 = 0
     private var pending = false
     private(set) var failed = false
+    private(set) var display = DisplaySettings()
 
     init(_ engine: Engine, fixture: URL? = nil) {
         self.engine = engine
         file = fixture ?? (try? WordFile.location())
-        if let file { engine.fuzzy = WordFile.fuzzy(beside: file) }
+        if let file {
+            engine.fuzzy = WordFile.fuzzy(beside: file)
+            apply(WordFile.display(beside: file))
+            // A damaged list only costs its words. It never blocks typing.
+            if let bytes = WordFile.cells(beside: file) { _ = engine.restoreCells(bytes) }
+        }
         guard let file, WordFile.load(file, into: engine) else { fail(); return }
     }
     func setFuzzy(_ on: Bool) -> Bool {
@@ -190,6 +261,31 @@ final class PersonalStore {
             return false
         }
         engine.fuzzy = on
+        return true
+    }
+    private func apply(_ settings: DisplaySettings) {
+        display = settings
+        engine.width = settings.width
+        engine.plain = settings.plain
+        engine.setKeys(quick: settings.quick, paging: settings.paging)
+    }
+    func importCells(_ url: URL) -> Bool {
+        guard let file, let bytes = WordFile.exchange(url, beside: file, limit: 16 << 20) else { return false }
+        return keepCells(engine.stageCells(bytes))
+    }
+    func removeCells(_ title: String) -> Bool { keepCells(engine.stageCells(removing: title)) }
+    private func keepCells(_ bytes: Data?) -> Bool {
+        guard let file, let bytes,
+              WordFile.save(bytes, to: WordFile.cellFile(beside: file), limit: WordFile.cellLimit) else {
+            engine.finishCells(false)
+            return false
+        }
+        engine.finishCells(true)
+        return true
+    }
+    func setDisplay(_ settings: DisplaySettings) -> Bool {
+        guard let file, WordFile.save(settings.bytes, to: WordFile.displayFile(beside: file)) else { return false }
+        apply(settings)
         return true
     }
     var available: Bool { engine.enabled && !failed }

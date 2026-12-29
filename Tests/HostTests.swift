@@ -172,6 +172,80 @@ struct HostTests {
         input.commitComposition(host)
         expect("你好shijie")
 
+        // Front words and single characters commit together, without the arrows.
+        start("")
+        host.type(input, "nihaoshijie4")
+        expect("", marked: true)
+        host.type(input, " ")
+        expect("你好世界")
+        // Tab moves the highlight, Shift-Tab returns. Space takes the highlighted one.
+        start("")
+        host.type(input, "shijian")
+        precondition(!host.press(input, 48, "\t") && !host.press(input, 48, "\t"))
+        precondition(!host.press(input, 48, "\u{19}", .shift))
+        host.type(input, " ")
+        expect("事件")
+        // Quotes pair up, and start over in another document.
+        start("")
+        host.type(input, "\"nihao\"<\"")
+        expect("“你好”《“")
+        start("")
+        host.type(input, "\"")
+        expect("“")
+        // Display choices persist in their own file and reject anything else.
+        var choice = DisplaySettings()
+        choice.width = 9; choice.large = true; choice.plain = true
+        precondition(store.display == DisplaySettings() && store.setDisplay(choice))
+        precondition(WordFile.display(beside: file) == choice && engine.width == 9)
+        start("")
+        host.type(input, "\"shijie,")
+        expect("\"世界,")
+        for bad in [[6, 0, 0], [5, 2, 0], [5, 0], [5, 0, 0, 0]] as [[UInt8]] {
+            precondition(DisplaySettings(Data(bad)) == nil)
+        }
+        precondition(store.setDisplay(DisplaySettings()))
+        // Menu commands keep what was typed.
+        start("")
+        host.type(input, "nihao")
+        input.perform(Selector(("changeSize:")), with: [kIMKCommandClientName as String: host] as NSDictionary)
+        expect("nihao")
+        precondition(store.display.large && store.setDisplay(DisplaySettings()))
+        // Key choices reach the engine and survive a restart. Defaults keep the old format.
+        var keys = DisplaySettings()
+        precondition(keys.bytes.count == 3)
+        keys.quick = true
+        keys.paging = 1
+        precondition(store.setDisplay(keys) && WordFile.display(beside: file) == keys)
+        start("")
+        host.type(input, "yiyuan;")
+        expect("意愿")
+        precondition(store.setDisplay(DisplaySettings()))
+        start("")
+        host.type(input, "shenji[")
+        expect("审")
+        // A cell dictionary goes in through the private folder and out again.
+        if CommandLine.arguments.count > 3 {
+            let source = URL(fileURLWithPath: CommandLine.arguments[3])
+            let scel = store.exchangeFolder!.appendingPathComponent("test.scel")
+            try! FileManager.default.copyItem(at: source, to: scel)
+            precondition(store.backups.contains { $0.lastPathComponent == "test.scel" })
+            precondition(store.importCells(scel) && engine.cellLists.first?.title == "测试词库")
+            start("")
+            host.type(input, "qiongqilou ")
+            expect("琼奇楼")
+            let again = Engine(dictionary: CommandLine.arguments[1])!
+            precondition(again.restoreCells(WordFile.cells(beside: file)!) && again.cellLists.first?.count == 1)
+            precondition(store.removeCells("测试词库") && engine.cellLists.isEmpty)
+            try! Data("broken".utf8).write(to: scel)
+            precondition(!store.importCells(scel) && engine.cellLists.isEmpty)
+        }
+        // An update on disk is told apart from the running process.
+        precondition(Runtime.describe(["CFBundleShortVersionString": "0.9.8", "CFBundleVersion": "18"]) == "0.9.8 (18)")
+        precondition(Runtime.describe([:]) == nil)
+        // Rules are listed apart from words.
+        let rules = OrderRule.list(Data("PYA3 1 0\nshi\t事\t2\t0\n@shi\t是\t-1\n@shi\t时\t0\nEND 1\n".utf8))
+        precondition(rules.map(\.slot) == [-1, 0] && rules[0].text == "是" && rules[0].key == "shi")
+
         // The host never sees pinyin before it is committed.
         precondition(host.seen.isSubset(of: ["", "\u{3000}", "\u{200B}"]))
 

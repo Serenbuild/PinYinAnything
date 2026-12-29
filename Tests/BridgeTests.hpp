@@ -10,7 +10,7 @@ inline void testBridge() {
     assert(!pya_create("missing-directory"));
     auto* e=pya_create("Data");
     auto *s=pya_session(), *other=pya_session();
-    assert(e && s && other && pya_page_size()==5 && pya_limit()==128);
+    assert(e && s && other && pya_page_size(s)==5 && pya_limit()==128);
     auto type=[&](const std::string& keys) {
         for (auto c:keys) assert(pya_press(s,e,c));
     };
@@ -89,8 +89,8 @@ inline void testBridge() {
     assert(std::string(pya_commit(s))=="github." && !pya_learnable(s));
     assert(!pya_press(s,e,'c') && !*pya_raw(s));
     pya_reset(s);
-    type("v0");
-    assert(std::string(pya_commit(s))=="v0" && !pya_learnable(s));
+    type("k0");
+    assert(std::string(pya_commit(s))=="k0" && !pya_learnable(s));
     pya_reset(s);
     type("nihoa ");
     assert(std::string(pya_commit(s))=="你好" && !pya_confirm(s,e,-1,2));
@@ -270,7 +270,7 @@ inline void testLearning() {
     assert(first("shij")=="实践" && !pya_suggested(s,0) && first("shijian")=="实践" && pya_count(s)>1);
     type("shij");
     assert(pya_count(s)>1); // Other completions stay available.
-    choose("xi'an","喜安");
+    choose("xi'an","系安");
     assert(first("xian")=="先");
     // A learned homophone does not take over sentences that need the usual word.
     pya_clear(e);
@@ -311,6 +311,78 @@ inline void testLearning() {
     // Learning and moving other words never push a symbol off the page.
     for (auto word:{"友","右","油","游","优","尤"}) choose("you",word);
     assert(first("you")=="尤" && std::string(pya_candidate(s,4))=="→");
+    // Picking characters one by one keeps the whole short word at once.
+    pya_clear(e);
+    auto spell=[&](const std::string& keys,const std::vector<std::string>& words,bool learns=true) {
+        type(keys);
+        std::string text;
+        for (const auto& word:words) {
+            int at=0;
+            while (at<pya_count(s) && word!=pya_candidate(s,at)) ++at;
+            assert(at<pya_count(s));
+            for (int page=0;page<at/5;++page) pya_press(s,e,PYA_KEY_PAGE_DOWN);
+            assert(pya_press(s,e,char('1'+at%5)));
+            text+=word;
+            assert(*pya_commit(s) ? text==pya_commit(s) : text==pya_prefix(s));
+        }
+        assert(*pya_commit(s) && pya_confirm(s,e,-1,time+=10)==learns);
+    };
+    assert(first("chenmushi")!="陈慕诗");
+    spell("chenmushi",{"陈","慕","诗"});
+    assert(first("chenmushi")=="陈慕诗" && first("chenmush")=="陈慕诗");
+    // A separated spelling must not change the plain syllable xian.
+    const auto usual=first("xian");
+    spell("xi'an",{"西","安"},false);
+    assert(first("xian")==usual);
+    // Taking the first word of a sentence by its default teaches nothing.
+    pya_clear(e);
+    type("womenjintianqubeijing");
+    int front=0;
+    while (std::string(pya_candidate(s,front))!="我们") ++front;
+    assert(front<5 && pya_partial(s,front) && !pya_partial(s,0));
+    assert(pya_press(s,e,char('1'+front)) && std::string(pya_raw(s))=="jintianqubeijing");
+    assert(pya_press(s,e,' ') && std::string(pya_commit(s))=="我们今天去北京");
+    assert(!pya_confirm(s,e,-1,time+=10) && !pya_size(e));
+    // Hiding a front word applies to its own spelling. It cannot be reordered.
+    type("womenjintianqubeijing");
+    assert(!pya_stage_candidate(s,e,front,0) && !pya_stage_candidate(s,e,0,front));
+    assert(pya_stage_candidate(s,e,front,PYA_HIDE));
+    pya_finish_edit(e,true);
+    assert(pya_refresh(s,e));
+    for (int i=0;i<pya_count(s);++i) assert(std::string(pya_candidate(s,i))!="我们");
+    assert(first("women")!="我们");
+    assert(!pya_stage_edit(e,PYA_RELEASE,"women","他们") && pya_stage_edit(e,PYA_RELEASE,"women","我们"));
+    pya_finish_edit(e,true);
+    assert(first("women")=="我们" && std::string(pya_snapshot(e))=="PYA1 1\nEND 0\n");
+    // A wider page selects with its own digits. Highlighting moves across pages.
+    pya_set_page(e,9);
+    type("shi");
+    const std::string seventh=pya_candidate(s,6);
+    assert(pya_page_size(s)==9 && pya_press(s,e,'7') && seventh==pya_commit(s));
+    pya_set_page(e,99);
+    type("shi=");
+    assert(pya_offset(s)==9);
+    pya_set_page(e,5);
+    type("shi\t\t");
+    const std::string third=pya_candidate(s,2);
+    assert(pya_focus(s)==2 && pya_press(s,e,' ') && third==pya_commit(s));
+    assert(pya_confirm(s,e,-1,time+=10) && first("shi")==third);
+    type("shi\t\t\t\t\t");
+    assert(pya_offset(s)==5 && !pya_focus(s) && pya_press(s,e,PYA_KEY_PREVIOUS));
+    assert(!pya_offset(s) && pya_focus(s)==4 && pya_press(s,e,'=') && !pya_focus(s));
+    // ASCII punctuation is a choice. Quotes alternate until the client changes.
+    auto sign=[&](char c) { return pya_press(s,e,c) ? std::string(pya_commit(s)) : std::string(1,c); };
+    pya_restart(s);
+    assert(sign('"')=="“" && sign('"')=="”" && sign('"')=="“");
+    pya_reset(s);
+    assert(sign('"')=="”" && sign('"')=="“" && !pya_press(s,e,'\b') && sign('"')=="“");
+    pya_restart(s);
+    assert(sign('"')=="“" && !pya_press(s,e,'\r') && sign('"')=="“");
+    pya_set_plain(e,true);
+    assert(sign(',')=="," && sign('"')=="\"" && sign('<')=="<");
+    for (char c:std::string("nihao")) pya_press(s,e,c);
+    assert(sign(',')=="你好,");
+    pya_set_plain(e,false);
     // The sentence budget is bounded and the whole store still round-trips.
     pya::Personal many;
     for (int i=0;i<200;++i) {

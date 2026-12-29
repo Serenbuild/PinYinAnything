@@ -1,4 +1,5 @@
 #pragma once
+#include "Pack.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
@@ -12,9 +13,11 @@ namespace pya {
 // Index only the bundled phrases. No user text is used to build these buckets.
 class Spelling {
     struct Word {
-        std::string key, text;
+        std::string_view key, text; // In the dictionary, which outlives the index.
         int weight;
-        std::vector<unsigned char> ends;
+        Cuts cuts;
+        std::size_t size() const { return cuts.size()+1; }
+        std::size_t end(std::size_t i) const { return i<cuts.size() ? cuts.data[i] : key.size(); }
     };
     static constexpr std::size_t maximum=32;
     std::vector<Word> words_;
@@ -30,11 +33,12 @@ class Spelling {
     // Each bit marks a reachable input position after consuming a syllable.
     // A syllable can consume either its first letter or its full spelling.
     static bool mixed(std::string_view input,const Word& word,bool fuzzy) {
-        if (word.ends.size()>input.size() || (!fuzzy && word.key.size()<=input.size())) return false;
+        if (word.size()>input.size() || (!fuzzy && word.key.size()<=input.size())) return false;
         std::uint64_t positions=1;
         std::size_t start=0;
-        for (auto end:word.ends) {
-            auto syllable=std::string_view(word.key).substr(start,end-start);
+        for (std::size_t i=0;i<word.size();++i) {
+            const auto end=word.end(i);
+            auto syllable=word.key.substr(start,end-start);
             start=end;
             std::uint64_t next=0;
             while (positions) {
@@ -109,17 +113,15 @@ class Spelling {
 
     struct Match { int score; const Word* word; };
 public:
-    void add(const std::string& key,const std::string& text,int weight,
-             const std::vector<std::size_t>& cuts) {
+    void add(std::string_view key,const Entry& entry) {
         if (key.size()>maximum) return;
         auto id=static_cast<unsigned>(words_.size());
-        words_.push_back({key,text,weight,{cuts.begin(),cuts.end()}});
-        words_.back().ends.push_back(static_cast<unsigned char>(key.size()));
+        words_.push_back({key,entry.text,entry.weight,entry.cuts});
         if (key.size()>=3 && key.size()<=5) lengths_[key.size()].push_back(id);
         initials_[key.front()-'a'].push_back(id);
         if (key.size()>=4) {
             front_[pairIndex(key)].push_back(id);
-            back_[pairIndex(std::string_view(key).substr(key.size()-2))].push_back(id);
+            back_[pairIndex(key.substr(key.size()-2))].push_back(id);
         }
     }
 
@@ -156,7 +158,7 @@ public:
             for (auto id:initials_[initial-'a']) {
                 const auto& word=words_[id];
                 if (word.key==input) continue;
-                if (!fuzzy && input[1]!=word.key[1] && input[1]!=word.key[word.ends[0]]) continue;
+                if (!fuzzy && input[1]!=word.key[1] && input[1]!=word.key[word.end(0)]) continue;
                 int quality=0;
                 if (!exact && mixed(input,word,false)) quality=7;
                 else if (fuzzy && mixed(input,word,true)) quality=6;
@@ -174,7 +176,7 @@ public:
         std::vector<std::string> out;
         for (const auto& match:matches) {
             if (std::find(out.begin(),out.end(),match.word->text)==out.end())
-                out.push_back(match.word->text);
+                out.emplace_back(match.word->text);
             if (out.size()==5) break;
         }
         return out;

@@ -13,10 +13,15 @@ struct PYAEngine {
     pya::Personal personal;
     std::optional<pya::Personal> staged;
     std::uint64_t epoch=0;
+    std::size_t width=pya::pageSize;
+    bool plain=false, quick=false;
+    pya::Paging paging=pya::Paging::standard;
+    pya::Cells cells;
+    std::optional<pya::Cells> stagedCells;
     std::string snapshot;
     void invalidate() { staged.reset(); snapshot.clear(); ++epoch; }
 };
-struct Pick { std::string reading, word; std::size_t index; };
+struct Pick { std::string reading, word; std::size_t index; bool separated=false; };
 struct PYASession {
     pya::Session input;
     std::uint64_t epoch=0;
@@ -38,7 +43,10 @@ void track(PYASession* s,const PYAEngine* e) {
     if (!s->output.empty()) {
         if (s->output.size()>=s->prefix.size()) pick(s->output.substr(s->prefix.size()));
         s->ready=std::exchange(s->picks,{});
-    } else if (parts.size()>s->picks.size()) pick(parts.back().text);
+    } else if (parts.size()>s->picks.size()) {
+        pick(parts.back().text);
+        s->picks.back().separated=parts.back().separated;
+    }
     else s->picks.resize(parts.size());
     s->reading.clear();
     s->prefix.clear();
@@ -70,6 +78,35 @@ bool learn(PYASession* s,PYAEngine* e,const Pick& p,std::size_t caret,double tim
         (full || e->lex.lookup(key,&own).front()!=p.word));
     return own.confirm(key,p.word,s->previous,caret,time,record) || changed;
 }
+// Remember what a candidate stands for before the choice changes the input.
+void aim(PYASession* s,const PYAEngine* e,std::size_t index) {
+    if (!e->personal.learning() || index>=s->input.choices().size()) return;
+    // Components and sums are not pinyin. 数据 behind sj is still learned.
+    const auto first=s->input.raw()[0];
+    if (first=='u' || first=='v') return;
+    s->index=s->input.rank(index);
+    s->reading=s->input.reading(index);
+}
+// A short word spelled out character by character is a new word, for example
+// a name. Keep it whole at once instead of waiting for a second time.
+bool compose(PYAEngine* e,const std::vector<Pick>& picks) {
+    std::string key,word;
+    bool single=false, separated=false;
+    for (const auto& p:picks) {
+        separated=separated || p.separated;
+        const auto typed=letters(p.reading);
+        if (!pya::Personal::valid(typed,p.word) || !e->lex.spells(typed,p.word)) return false;
+        single=single || p.word.size()==3;
+        key+=typed;
+        word+=p.word;
+    }
+    auto& own=e->personal;
+    // As in learn(), xi'an must not change what xian offers.
+    if (separated && e->lex.syllable(key)) return false;
+    if (picks.size()<2 || !single || word.size()>12 || !own.learning()) return false;
+    const auto now=e->lex.lookup(key,&own);
+    return (now.empty() || now.front()!=word) && own.note(key,word);
+}
 std::size_t utf16(const std::string& text) {
     std::size_t n=0;
     for (unsigned char c:text) n+=(c&0xc0)!=0x80 ? (c>=0xf0?2:1) : 0;
@@ -85,6 +122,56 @@ void pya_destroy(PYAEngine* engine) { delete engine; }
 bool pya_enabled(const PYAEngine* e) { return e && e->personal.enabled(); }
 void pya_enable(PYAEngine* e, bool on) { if (e) { e->personal.enable(on); e->invalidate(); } }
 void pya_set_fuzzy(PYAEngine* e, bool on) { if (e) e->lex.setFuzzy(on); }
+void pya_set_page(PYAEngine* e, int width) {
+    if (e) e->width=std::max(pya::pageSize,std::min(pya::maxPage,std::size_t(std::max(0,width))));
+}
+void pya_set_plain(PYAEngine* e, bool on) { if (e) e->plain=on; }
+void pya_set_keys(PYAEngine* e,bool quick,int paging) {
+    if (!e) return;
+    e->quick=quick;
+    e->paging=paging==1 ? pya::Paging::commas : paging==2 ? pya::Paging::brackets : pya::Paging::standard;
+}
+const char* pya_stage_cells(PYAEngine* e,const uint8_t* bytes,size_t length,const char* remove) {
+    if (!e) return nullptr;
+    e->stagedCells.reset();
+    try {
+        auto next=e->cells;
+        const bool done=remove ? next.remove(remove) : bytes && length<=pya::Cells::fileLimit &&
+            next.import(std::string(reinterpret_cast<const char*>(bytes),length),e->lex.pack());
+        if (!done) return nullptr;
+        e->snapshot=next.store();
+        e->stagedCells=std::move(next);
+        return e->snapshot.c_str();
+    } catch (...) { return nullptr; }
+}
+void pya_finish_cells(PYAEngine* e,bool commit) {
+    if (!e || !e->stagedCells) return;
+    if (commit) {
+        try { e->lex.setCells(*e->stagedCells); } catch (...) { e->stagedCells.reset(); return; }
+        e->cells=std::move(*e->stagedCells);
+        e->invalidate();
+    }
+    e->stagedCells.reset();
+    e->snapshot.clear();
+}
+bool pya_restore_cells(PYAEngine* e,const uint8_t* bytes,size_t length) {
+    if (!e || !bytes || length>pya::Cells::storeLimit) return false;
+    try {
+        pya::Cells next;
+        if (!next.restore(std::string(reinterpret_cast<const char*>(bytes),length),e->lex.pack())) return false;
+        e->lex.setCells(next);
+        e->cells=std::move(next);
+        e->invalidate();
+        return true;
+    } catch (...) { return false; }
+}
+int pya_cell_lists(const PYAEngine* e) { return e ? int(e->cells.lists().size()) : 0; }
+const char* pya_cell_title(const PYAEngine* e,int index) {
+    return e && index>=0 && index<pya_cell_lists(e) ? e->cells.lists()[std::size_t(index)].title.c_str() : nullptr;
+}
+int pya_cell_words(const PYAEngine* e,int index) {
+    return e && index>=0 && index<pya_cell_lists(e) ? int(e->cells.lists()[std::size_t(index)].words.size()) : 0;
+}
 void pya_clear(PYAEngine* e) {
     if (e) { e->personal.clear(); e->invalidate(); }
 }
@@ -117,6 +204,7 @@ bool pya_stage_edit(PYAEngine* e,int action,const char* key,const char* text) {
             case PYA_ADD: ok=candidate.add(key,text); break;
             case PYA_PIN: ok=candidate.pin(key,text); break;
             case PYA_UNPIN: ok=candidate.unpin(key,text); break;
+            case PYA_RELEASE: ok=candidate.release(key,text); break;
             case PYA_FORGET: ok=candidate.erase(key,text); break;
             case PYA_PAUSE: candidate.pause(!candidate.paused()); ok=true; break;
         }
@@ -191,6 +279,10 @@ void pya_reset(PYASession* s) {
     s->picks.clear();
     s->ready.clear();
 }
+void pya_restart(PYASession* s) {
+    pya_reset(s);
+    if (s) s->input.restart();
+}
 bool pya_shift(PYASession* s,int key,bool down,bool other,double time) {
     return s && s->shift.flags(key,down,other,time);
 }
@@ -207,10 +299,10 @@ bool pya_press(PYASession* s,PYAEngine* e,uint8_t key) {
         s->output.clear();
         s->ready.clear();
         if (key>127) { pya_reset(s); return false; }
-        if (e->personal.learning() && (key==' ' || (key>='1' && key<='5'))) {
-            s->index=s->input.offset()+(key==' '?0:key-'1');
-            s->reading=s->input.reading();
-        }
+        s->input.configure(e->width,e->plain,e->quick,e->paging);
+        if (key==' ') aim(s,e,s->input.offset()+s->input.focus());
+            else if (key==';' || key=='\'') aim(s,e,s->input.shortcut(char(key)));
+        else if (key>='1' && key<'1'+int(e->width)) aim(s,e,s->input.offset()+(key-'1'));
         auto result=s->input.key(char(key),e->lex,&e->personal);
         s->output=std::move(result.commit);
         track(s,e);
@@ -226,28 +318,42 @@ bool pya_customized(const PYASession* s,const PYAEngine* e) {
 bool pya_stage_candidate(PYASession* s,PYAEngine* e,int source,int destination) {
     if (!s || !e) return false;
     e->staged.reset();
-    if (!e->personal.enabled() || s->epoch!=e->epoch || s->input.raw().empty()) return false;
+    if (!e->personal.enabled() || s->epoch!=e->epoch || s->input.raw().empty() ||
+        e->lex.computed(s->input.reading())) return false;
     try {
         auto next=e->personal;
-        auto key=s->input.reading();
-        const auto& list=s->input.choices();
-        const auto start=s->input.offset();
+        const auto& input=s->input;
+        auto key=input.reading();
+        const auto start=input.offset(), end=std::min(start+input.width(),input.choices().size());
         if (destination==PYA_RESET_ORDER) {
             if (!next.resetPositions(key)) return false;
         } else {
-            if (source<0 || source>=int(pya::pageSize) || start+source>=list.size()) return false;
+            if (source<0 || start+source>=end) return false;
+            const auto from=start+source;
             if (destination==PYA_HIDE) {
-                const auto& word=list[start+source];
+                const auto& word=input.choices()[from];
+                if (!input.whole(from)) key=letters(input.reading(from));
                 // Forget private phrases completely. Only keep a hide rule
                 // if the independent dictionary could still offer this text.
                 auto ordinary=e->lex.lookup(key);
                 bool builtin=std::find(ordinary.begin(),ordinary.end(),word)!=ordinary.end();
                 auto personal=next.find(key);
-                if (!next.dismiss(key,word,builtin || !personal || !personal->count(word),start+source))
+                if (!next.dismiss(key,word,builtin || !personal || !personal->count(word),input.rank(from)))
                     return false;
-            } else if (destination<0 || destination>=int(pya::pageSize) ||
-                       !next.customize(key,list,start+source,start+destination,start,pya::pageSize))
-                return false;
+            } else {
+                // Only candidates for the whole spelling share one order.
+                if (destination<0 || start+destination>=end || !input.whole(from) ||
+                    !input.whole(start+destination)) return false;
+                pya::Choices list;
+                std::size_t first=0, shown=0;
+                for (std::size_t i=0;i<input.choices().size();++i) if (input.whole(i)) {
+                    if (i<start) ++first;
+                    else if (i<end) ++shown;
+                    list.push_back(input.choices()[i]);
+                }
+                if (!next.customize(key,list,input.rank(from),input.rank(start+destination),first,shown))
+                    return false;
+            }
         }
         e->staged=std::move(next);
         return true;
@@ -268,16 +374,13 @@ bool pya_refresh(PYASession* s,PYAEngine* e) {
     } catch (...) { pya_reset(s); return false; }
 }
 bool pya_pick(PYASession* s,PYAEngine* e,int index) {
-    if (!s || !e || s->epoch!=e->epoch || index<0 || index>=int(pya::pageSize)) return false;
+    if (!s || !e || s->epoch!=e->epoch || index<0 || index>=int(s->input.width())) return false;
     try {
         s->shift.cancel();
         s->reading.clear();
         s->output.clear();
         s->ready.clear();
-        if (e->personal.learning()) {
-            s->index=s->input.offset()+index;
-            s->reading=s->input.reading();
-        }
+        aim(s,e,s->input.offset()+index);
         auto result=s->input.pick(index,e->lex,&e->personal);
         s->output=std::move(result.commit);
         track(s,e);
@@ -301,17 +404,23 @@ bool pya_confirm(PYASession* s,PYAEngine* e,int64_t caret,double time) {
         s->output.clear();
         bool changed=false;
         auto at=size_t(caret);
-        for (const auto& p:std::exchange(s->ready,{})) {
+        const auto picks=std::exchange(s->ready,{});
+        for (const auto& p:picks) {
             changed=learn(s,e,p,caret<0?SIZE_MAX:at,time) || changed;
             at+=utf16(p.word);
         }
+        changed=compose(e,picks) || changed;
         return changed;
     } catch (...) { pya_reset(s); return false; }
 }
 int pya_count(const PYASession* s) { return s?int(s->input.choices().size()):0; }
 bool pya_suggested(const PYASession* s,int index) { return s && index>=0 && s->input.suggested(index); }
 int pya_offset(const PYASession* s) { return s?int(s->input.offset()):0; }
-int pya_page_size() { return int(pya::pageSize); }
+int pya_page_size(const PYASession* s) { return int(s?s->input.width():pya::pageSize); }
+int pya_focus(const PYASession* s) { return s?int(s->input.focus()):0; }
+bool pya_partial(const PYASession* s,int index) {
+    return s && index>=0 && index<pya_count(s) && !s->input.whole(index);
+}
 int pya_limit() { return int(pya::limit); }
 bool pya_at_limit(const PYASession* s) { return s && s->input.length()>=pya::limit; }
 const char* pya_candidate(const PYASession* s,int index) {

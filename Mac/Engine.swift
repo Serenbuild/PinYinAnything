@@ -9,6 +9,32 @@ final class Engine {
     }
     deinit { pya_destroy(handle) }
     var fuzzy = false { didSet { pya_set_fuzzy(handle, fuzzy) } }
+    /// Candidates per page, from 5 to 9.
+    var width = 5 { didSet { pya_set_page(handle, Int32(width)) } }
+    /// ASCII instead of Chinese punctuation.
+    var plain = false { didSet { pya_set_plain(handle, plain) } }
+    /// ; and ' for the second and third candidate, and extra paging keys.
+    func setKeys(quick: Bool, paging: Int) { pya_set_keys(handle, quick, Int32(paging)) }
+    struct CellList { let title: String; let count: Int }
+    var cellLists: [CellList] {
+        (0..<pya_cell_lists(handle)).compactMap { index in
+            pya_cell_title(handle, index).map { CellList(title: String(cString: $0), count: Int(pya_cell_words(handle, index))) }
+        }
+    }
+    /// What to store after adding a file or removing a list.
+    func stageCells(_ file: Data) -> Data? {
+        file.withUnsafeBytes { ptr in
+            pya_stage_cells(handle, ptr.bindMemory(to: UInt8.self).baseAddress, ptr.count, nil)
+                .map { Data(bytes: $0, count: strlen($0)) }
+        }
+    }
+    func stageCells(removing title: String) -> Data? {
+        pya_stage_cells(handle, nil, 0, title).map { Data(bytes: $0, count: strlen($0)) }
+    }
+    func finishCells(_ commit: Bool) { pya_finish_cells(handle, commit) }
+    func restoreCells(_ data: Data) -> Bool {
+        data.withUnsafeBytes { pya_restore_cells(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
     var paused: Bool { pya_paused(handle) }
     func stage(_ action: Int32, key: String, text: String) -> Bool {
         guard !key.utf8.contains(0), !text.utf8.contains(0) else { return false }
@@ -57,12 +83,17 @@ struct CandidatePage {
     let atLimit: Bool
     // Text already chosen for the front, still editable with Backspace.
     var prefix = ""
+    // The highlighted candidate, and those that use only the front of the spelling.
+    var focus = 0
+    var partial = [Bool]()
 }
 
 final class Composition {
     private let handle = pya_session()
     deinit { pya_release(handle) }
     func reset() { pya_reset(handle) }
+    /// Reset for another client or document.
+    func restart() { pya_restart(handle) }
     func cancelShift() { pya_cancel_shift(handle) }
     func shift(_ key: UInt16, down: Bool, other: Bool, time: Double) -> Bool {
         pya_shift(handle, Int32(key), down, other, time)
@@ -103,20 +134,23 @@ final class Composition {
     var page: CandidatePage? {
         guard let raw = pya_raw(handle), raw.pointee != 0 else { return nil }
         let offset = Int(pya_offset(handle))
-        let width = Int(pya_page_size())
+        let width = Int(pya_page_size(handle))
         let count = Int(pya_count(handle))
         var items = [String]()
         var hints = [Bool]()
+        var partial = [Bool]()
         for index in offset..<min(offset + width, count) {
             if let value = pya_candidate(handle, Int32(index)) {
                 items.append(String(cString: value))
                 hints.append(pya_suggested(handle, Int32(index)))
+                partial.append(pya_partial(handle, Int32(index)))
             }
         }
         return CandidatePage(reading: String(cString: raw), cursor: Int(pya_cursor(handle)),
                              selectingPrefix: Int(pya_selection_length(handle)) < strlen(raw),
                              items: items, suggestions: hints,
                              number: 1 + offset / width, pages: (count + width - 1) / width,
-                             atLimit: pya_at_limit(handle), prefix: prefix)
+                             atLimit: pya_at_limit(handle), prefix: prefix,
+                             focus: Int(pya_focus(handle)), partial: partial)
     }
 }

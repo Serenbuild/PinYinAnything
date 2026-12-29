@@ -27,6 +27,8 @@ struct Application {
         guard let name = bundle.infoDictionary?["InputMethodConnectionName"] as? String,
               let identifier = bundle.bundleIdentifier,
               let server = IMKServer(name: name, bundleIdentifier: identifier) else { exit(5) }
+        // Once keys can arrive, get the slow first drawing over with.
+        DispatchQueue.main.async { CandidateWindow.prepare() }
         withExtendedLifetime(server) { app.run() }
         NotificationCenter.default.removeObserver(observer)
         Runtime.shared?.store.finish()

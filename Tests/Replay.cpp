@@ -38,10 +38,10 @@ int main(int argc,char** argv) {
         for (bool fuzzy:{false,true}) {
             lex.setFuzzy(fuzzy);
             for (const auto& key:inputs) {
-                pya::Choices hints;
+                pya::Hints hints;
                 for (const auto& w:lex.lookup(key,nullptr,&hints)) std::cout<<w<<'\t';
                 std::cout<<"|";
-                for (const auto& h:hints) std::cout<<h<<'\t';
+                for (const auto& h:hints.suggested) std::cout<<h<<'\t';
                 std::cout<<'\n';
             }
         }

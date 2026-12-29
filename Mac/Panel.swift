@@ -95,6 +95,7 @@ enum CandidateAction: Equatable {
 private final class CandidateCell: NSView {
     private let text = NSTextField(labelWithString: "")
     private var selected = false
+    private var natural = NSSize.zero
     var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
     override init(frame: NSRect) {
@@ -116,8 +117,8 @@ private final class CandidateCell: NSView {
         text.stringValue = ""
         toolTip = nil
     }
-    func set(_ value: String, at index: Int?, suggestion: Bool) -> CGFloat {
-        selected = index == 0
+    func set(_ value: String, at index: Int?, suggestion: Bool, chosen: Bool, large: Bool) -> CGFloat {
+        selected = chosen
         let line = NSMutableAttributedString(string: "")
         if let index {
             let number = String(index + 1) + (suggestion ? "·" : "") + "  "
@@ -128,7 +129,7 @@ private final class CandidateCell: NSView {
             ]))
         }
         line.append(NSAttributedString(string: value, attributes: [
-            .font: NSFont.systemFont(ofSize: index == nil ? 13 : 18, weight: selected ? .semibold : .regular),
+            .font: NSFont.systemFont(ofSize: index == nil ? 13 : large ? 22 : 18, weight: selected ? .semibold : .regular),
             .foregroundColor: selected ? CandidateColors.onSelected :
                 (index == nil ? CandidateColors.hint : CandidateColors.ink)
         ]))
@@ -139,12 +140,13 @@ private final class CandidateCell: NSView {
         text.attributedStringValue = line
         needsDisplay = true
         isHidden = false
-        return ceil(text.fittingSize.width) + 24
+        natural = text.fittingSize
+        return ceil(natural.width) + 24
     }
 
     func place(_ rect: NSRect) {
         frame = rect
-        let height = ceil(text.fittingSize.height)
+        let height = ceil(natural.height)
         text.frame = NSRect(x: 6, y: floor((rect.height - height) / 2),
                             width: max(0, rect.width - 12), height: height)
     }
@@ -182,6 +184,7 @@ final class CandidateStrip: NSView {
     private var editable = false
     private var customized = false
     private var undoable = false
+    var large = false
     private var count = 0
     private var action: ((CandidateAction) -> Void)?
     private var pressed: (index: Int, point: NSPoint)?
@@ -279,9 +282,10 @@ final class CandidateStrip: NSView {
             }
             if count == 0 {
                 let message = customized ? "右键恢复候选，或继续拼写" : "继续拼写，或按回车输入原文"
-                widths.append(cells[i].set(message, at: nil, suggestion: false))
+                widths.append(cells[i].set(message, at: nil, suggestion: false, chosen: false, large: large))
             } else {
-                widths.append(cells[i].set(page.items[i], at: i, suggestion: page.suggestions[i]))
+                widths.append(cells[i].set(page.items[i], at: i, suggestion: page.suggestions[i],
+                                           chosen: i == page.focus, large: large))
             }
         }
         // Cap outliers only after the shorter choices have their natural width.
@@ -414,6 +418,7 @@ final class CandidateWindow: NSObject {
     private let next = PageButton(frame: .zero)
     private var anchor: NSRect?
     private var shown = false
+    private var preparing = false
 
     override init() {
         super.init()
@@ -458,6 +463,11 @@ final class CandidateWindow: NSObject {
         strip.clear()
     }
 
+    var large: Bool {
+        get { strip.large }
+        set { strip.large = newValue }
+    }
+
     func show(_ page: CandidatePage, caret: NSRect, editable: Bool, customized: Bool, undoable: Bool,
               action: @escaping (CandidateAction) -> Void) {
         let valid = caret != .zero && caret.minX.isFinite && caret.minY.isFinite && caret.height.isFinite
@@ -470,12 +480,15 @@ final class CandidateWindow: NSObject {
         guard let screen = anchor.flatMap({ point in NSScreen.screens.first { $0.frame.contains(point.origin) } })
                 ?? NSScreen.main else { hide(); return }
         let safe = screen.visibleFrame.insetBy(dx: 8, dy: 8)
-        let limit = min(648, safe.width)
+        // More or larger candidates need room before they are shortened.
+        let room = 648 * CGFloat(max(5, page.items.count)) / 5 * (large ? 1.2 : 1)
+        let limit = min(room, safe.width)
         let width = strip.configure(page, maxWidth: max(0, limit - 14), editable: editable,
                                     customized: customized, undoable: undoable, action: action)
         var hints = [String]()
         if page.atLimit { hints.append("已达上限") }
-        if page.selectingPrefix && !page.items.isEmpty { hints.append("选前段") }
+        if !page.items.isEmpty && (page.selectingPrefix ||
+            page.partial.indices.contains(page.focus) && page.partial[page.focus]) { hints.append("选前段") }
         if undoable { hints.append("右键撤销") }
         let paged = page.pages > 1
         if paged { hints.append("\(page.number) / \(page.pages)") }
@@ -515,7 +528,21 @@ final class CandidateWindow: NSObject {
         reading.frame = NSRect(x: 36, y: 51, width: max(0, status.frame.minX - 44), height: 22)
         strip.frame.size.width = max(0, frame.width - 14)
         if frame != panel.frame { panel.setFrame(frame, display: false) }
-        if !shown { panel.orderFrontRegardless(); shown = true }
+        if !shown && !preparing { panel.orderFrontRegardless(); shown = true }
+    }
+
+    /// Draws one sample page off screen. The first window of a process loads
+    /// fonts and symbols, which would otherwise delay the first key typed.
+    static func prepare() {
+        let window = CandidateWindow()
+        window.preparing = true
+        let items = ["我", "们", "时间", "你好", "拼音"]
+        window.show(CandidatePage(reading: "pinyin", cursor: 6, selectingPrefix: false, items: items,
+                                  suggestions: items.map { _ in false }, number: 1, pages: 2, atLimit: false),
+                    caret: .zero, editable: false, customized: false, undoable: false) { _ in }
+        guard let view = window.panel.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
     }
 }
 
@@ -525,12 +552,20 @@ final class ModeBadge {
     private var serial = 0
 
     func hide() { panel.orderOut(nil) }
-    func show(english: Bool) {
-        guard let frame = NSScreen.main?.visibleFrame else { return }
+    func show(english: Bool, caret: NSRect = .zero) {
+        // Beside the text cursor when the host reports a usable position.
+        let near = caret != .zero && caret.minX.isFinite && caret.minY.isFinite
+            ? NSScreen.screens.first { $0.frame.contains(caret.origin) } : nil
+        guard let frame = (near ?? NSScreen.main)?.visibleFrame else { return }
         label.alignment = .center
         label.frame = NSRect(x: 0, y: 8, width: 58, height: 23)
         label.stringValue = english ? "EN" : "中"
-        panel.setFrameOrigin(NSPoint(x: frame.midX - 29, y: frame.minY + 64))
+        var origin = NSPoint(x: frame.midX - 29, y: frame.minY + 64)
+        if near != nil {
+            origin = NSPoint(x: min(max(caret.minX, frame.minX + 8), frame.maxX - 66), y: caret.minY - 44)
+            if origin.y < frame.minY + 8 { origin.y = min(caret.maxY + 6, frame.maxY - 46) }
+        }
+        panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         serial &+= 1
         let current = serial

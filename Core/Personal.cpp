@@ -313,11 +313,21 @@ bool Personal::promote(const std::string& key,const std::string& word) {
 }
 bool Personal::dismiss(const std::string& key,const std::string& word,bool builtIn,std::size_t index) {
     if (!active || !reading(key) || !phrase("a",word)) return false;
+    // The place on screen can differ from the stored one, in a list for a
+    // longer spelling or when some candidates are missing. Trust the stored one.
+    int at=int(std::min(index,std::size_t(maxSlot)));
+    if (auto group=positions.find(key); group!=positions.end())
+        if (auto own=group->second.find(word); own!=group->second.end() && own->second>=0) at=own->second;
     bool removed=erase(key,word);
     if (!builtIn && !removed) return false;
     dropPosition(key,word);
-    if (auto group=positions.find(key); group!=positions.end())
-        for (auto& entry:group->second) if (entry.second>int(index)) --entry.second;
+    // Close the gap only if there is one. Two words must never share a place,
+    // because such a dictionary could not be loaded again.
+    if (auto group=positions.find(key); group!=positions.end()) {
+        auto& slots=group->second;
+        if (std::none_of(slots.begin(),slots.end(),[=](const auto& e) { return e.second==at; }))
+            for (auto& entry:slots) if (entry.second>at) --entry.second;
+    }
     if (builtIn) positions[key][word]=-1;
     invalidate();
     return withinBudget();
@@ -326,6 +336,28 @@ bool Personal::resetPositions(const std::string& key) {
     if (!active || !positions.erase(key)) return false;
     invalidate();
     return true;
+}
+
+bool Personal::release(const std::string& key,const std::string& word) {
+    auto group=positions.find(key);
+    if (!active || group==positions.end() || !group->second.count(word)) return false;
+    dropPosition(key,word);
+    invalidate();
+    return true;
+}
+std::vector<std::string> Personal::begun(const std::string& typed) const {
+    std::vector<std::pair<int,std::string>> found;
+    if (active) for (auto it=words.lower_bound(typed);
+         it!=words.end() && it->first.compare(0,typed.size(),typed)==0;++it) {
+        if (it->first.size()==typed.size() || it->first.size()>typed.size()+4) continue;
+        // Weight one marks bundled everyday words the user has not chosen yet.
+        for (const auto& e:it->second) if (e.second>1) found.emplace_back(-e.second,e.first);
+    }
+    std::sort(found.begin(),found.end());
+    std::vector<std::string> out;
+    for (const auto& e:found) if (out.size()<3 && std::find(out.begin(),out.end(),e.second)==out.end())
+        out.push_back(e.second);
+    return out;
 }
 
 std::string Personal::snapshot() const {

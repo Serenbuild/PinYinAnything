@@ -47,6 +47,12 @@ final class InputController: IMKInputController {
         return true
     }
 
+    /// Menu commands name their client in a dictionary. Keep what was typed,
+    /// as a change of focus does.
+    private func settle(command sender: Any?) {
+        settle((sender as? NSDictionary)?[kIMKCommandClientName as Any] ?? client())
+    }
+
     private func updateMark(_ sender: Any) {
         if composition.active { marked = PYAMark(sender, .composing) }
         else if marked {
@@ -77,6 +83,7 @@ final class InputController: IMKInputController {
     // Everything a focus change does to the composition, apart from IMK itself.
     func begin(_ sender: Any?) {
         reset(sender)
+        composition.restart()
         holdingDelete = false
     }
     func end(_ sender: Any?) {
@@ -142,6 +149,17 @@ final class InputController: IMKInputController {
         if menuKey != nil || languages.hasRules || languages.failed { menu.addItem(.separator()) }
         let fuzzy = menu.addItem(withTitle: "模糊音", action: #selector(changeFuzzy(_:)), keyEquivalent: "")
         fuzzy.state = runtime.engine.fuzzy ? .on : .off
+        let display = runtime.store.display
+        let marks = menu.addItem(withTitle: "中文标点", action: #selector(changeMarks(_:)), keyEquivalent: "")
+        marks.state = display.plain ? .off : .on
+        menu.addItem(withTitle: "每页候选：\(display.width) 个（点按切换）", action: #selector(changeWidth(_:)), keyEquivalent: "")
+        let quick = menu.addItem(withTitle: "用 ; 和 ' 选第二、三个候选", action: #selector(changeQuick(_:)), keyEquivalent: "")
+        quick.state = display.quick ? .on : .off
+        let paging = ["− =", "− = 和 , .", "− = 和 [ ]"][display.paging]
+        menu.addItem(withTitle: "翻页键：\(paging)（点按切换）", action: #selector(changePaging(_:)), keyEquivalent: "")
+        let large = menu.addItem(withTitle: "大字号候选", action: #selector(changeSize(_:)), keyEquivalent: "")
+        large.state = display.large ? .on : .off
+        menu.addItem(.separator())
         let failed = runtime.store.failed
         let item = menu.addItem(withTitle: failed ? "个人词库不可用" : "使用个人词库",
                                 action: failed ? nil : #selector(changeLearning(_:)), keyEquivalent: "")
@@ -153,22 +171,29 @@ final class InputController: IMKInputController {
         }
         let clear = failed ? "重置本地词库…" : "清空个人词库… (\(runtime.engine.count))"
         menu.addItem(withTitle: clear, action: #selector(erasePersonal(_:)), keyEquivalent: "")
+        if let version = Runtime.version {
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "正在运行 \(version)", action: nil, keyEquivalent: "")
+            if let installed = Runtime.installed, installed != version {
+                menu.addItem(withTitle: "已安装 \(installed)，点此重启输入法生效", action: #selector(restart(_:)), keyEquivalent: "")
+            }
+        }
         return menu
     }
 
-    private func setDefault(_ english: Bool?) {
+    private func setDefault(_ english: Bool?, _ sender: Any?) {
         guard let key = menuKey, key == currentKey(),
               Runtime.shared?.languages.set(english, for: key) == true else {
             NSSound.beep()
             return
         }
-        reset()
+        settle(command: sender)
         localEnglish = english
     }
 
-    @objc private func followGlobal(_ sender: Any?) { setDefault(nil) }
-    @objc private func defaultChinese(_ sender: Any?) { setDefault(false) }
-    @objc private func defaultEnglish(_ sender: Any?) { setDefault(true) }
+    @objc private func followGlobal(_ sender: Any?) { setDefault(nil, sender) }
+    @objc private func defaultChinese(_ sender: Any?) { setDefault(false, sender) }
+    @objc private func defaultEnglish(_ sender: Any?) { setDefault(true, sender) }
 
     @objc private func clearDefaults(_ sender: Any?) {
         let alert = NSAlert()
@@ -179,19 +204,44 @@ final class InputController: IMKInputController {
         alert.window.level = .popUpMenu
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         guard Runtime.shared?.languages.clear() == true else { NSSound.beep(); return }
-        reset()
+        settle(command: sender)
         localEnglish = nil
     }
 
     @objc private func changeFuzzy(_ sender: Any?) {
         guard let runtime = Runtime.shared else { return }
-        if runtime.store.setFuzzy(!runtime.engine.fuzzy) { reset() }
-        else { NSSound.beep() }
+        settle(command: sender)
+        if !runtime.store.setFuzzy(!runtime.engine.fuzzy) { NSSound.beep() }
+    }
+
+    private func update(_ sender: Any?, _ change: (inout DisplaySettings) -> Void) {
+        guard let store = Runtime.shared?.store else { return }
+        settle(command: sender)
+        var next = store.display
+        change(&next)
+        if !store.setDisplay(next) { NSSound.beep() }
+    }
+    @objc private func changeMarks(_ sender: Any?) { update(sender) { $0.plain.toggle() } }
+    @objc private func changeQuick(_ sender: Any?) { update(sender) { $0.quick.toggle() } }
+    @objc private func changePaging(_ sender: Any?) { update(sender) { $0.paging = ($0.paging + 1) % 3 } }
+    @objc private func changeSize(_ sender: Any?) { update(sender) { $0.large.toggle() } }
+    @objc private func changeWidth(_ sender: Any?) {
+        update(sender) {
+            let all = DisplaySettings.widths
+            $0.width = all[((all.firstIndex(of: $0.width) ?? 0) + 1) % all.count]
+        }
+    }
+
+    // macOS starts the installed version again when the input method is needed.
+    // Quitting saves pending words first.
+    @objc private func restart(_ sender: Any?) {
+        settle(command: sender)
+        NSApplication.shared.terminate(nil)
     }
 
     @objc private func manageWords(_ sender: Any?) {
         guard let runtime = Runtime.shared, runtime.store.available else { return }
-        reset()
+        settle(command: sender)
         if runtime.dictionaryPanel == nil {
             runtime.dictionaryPanel = DictionaryPanel(engine: runtime.engine, store: runtime.store)
         }
@@ -200,13 +250,13 @@ final class InputController: IMKInputController {
 
     @objc private func pauseLearning(_ sender: Any?) {
         guard let runtime = Runtime.shared else { return }
-        reset()
+        settle(command: sender)
         if runtime.store.edit(PYA_PAUSE) == nil { NSSound.beep() }
     }
 
     @objc private func changeLearning(_ sender: Any?) {
         guard let runtime = Runtime.shared, !runtime.store.failed else { return }
-        reset()
+        settle(command: sender)
         runtime.dictionaryPanel?.close()
         runtime.dictionaryPanel = nil
         runtime.engine.enabled.toggle()
@@ -215,7 +265,7 @@ final class InputController: IMKInputController {
 
     @objc private func erasePersonal(_ sender: Any?) {
         guard let runtime = Runtime.shared else { return }
-        reset()
+        settle(command: sender)
         let alert = NSAlert()
         alert.messageText = "清空这台 Mac 上的个人词库？"
         alert.informativeText = "已学词语、自定义短语、置顶、候选排序和隐藏设置将被删除，内置词库和导出的备份会保留。此操作无法撤销。"
@@ -235,13 +285,15 @@ final class InputController: IMKInputController {
         }
     }
 
-    @objc private func changeLanguage(_ sender: Any?) {
+    @objc private func changeLanguage(_ sender: Any?) { switchLanguage(client()) }
+
+    private func switchLanguage(_ host: Any?) {
         guard let runtime = Runtime.shared else { return }
-        settle(nil)
+        settle(host)
         if let localEnglish { self.localEnglish = !localEnglish }
         else { runtime.english.toggle() }
         if badge == nil { badge = ModeBadge() }
-        badge?.show(english: localEnglish ?? runtime.english)
+        badge?.show(english: localEnglish ?? runtime.english, caret: host.map { PYAGetCaret($0) } ?? .zero)
     }
 
     private func key(_ event: NSEvent) -> UInt8? {
@@ -278,7 +330,7 @@ final class InputController: IMKInputController {
                 if !(localEnglish ?? runtime.english) {
                     guard settle(sender) else { return false }
                 }
-                changeLanguage(nil)
+                switchLanguage(sender)
             }
             return false
         }
@@ -310,7 +362,10 @@ final class InputController: IMKInputController {
             settle(sender)
             return false
         }
-        // Tab and function keys have no meaning here. Keep the composition.
+        // Tab moves the highlight. Function keys keep the composition as it is.
+        if event.keyCode == 48 {
+            return press(UInt8(flags.contains(.shift) ? PYA_KEY_PREVIOUS : PYA_KEY_NEXT), event, runtime, sender)
+        }
         guard let byte = key(event) else { return true }
         if caps, (65...90).contains(byte & 0xDF) {
             settle(sender)
@@ -387,6 +442,7 @@ final class InputController: IMKInputController {
     private func presentCandidates(_ runtime: Runtime, _ sender: Any) {
         if let page = composition.page {
             if candidates == nil { candidates = CandidateWindow() }
+            candidates?.large = runtime.store.display.large
             candidates?.show(page, caret: PYAGetCaret(sender),
                              editable: runtime.store.available,
                              customized: composition.customized(runtime.engine),

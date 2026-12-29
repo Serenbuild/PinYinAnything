@@ -4,6 +4,7 @@
 #include "SpellingTests.hpp"
 #include "InputTests.hpp"
 #include "Baseline.hpp"
+#include "ModeTests.hpp"
 #include "BridgeTests.hpp"
 #include "PersonalTests.hpp"
 #include "../Core/Engine.hpp"
@@ -21,6 +22,7 @@ int main() {
     testManage(lex);
     testDictionaryBounds();
     testBridge();
+    testModes();
     testCandidateEdits();
     testLearning();
     testInput(lex);
@@ -29,6 +31,7 @@ int main() {
     if (!testBaseline(lex)) return 1;
     if (!testContext(lex)) return 1;
     if (!testShortWords(lex)) return 1;
+    if (!testLexicon(lex)) return 1;
     const std::pair<std::string,std::string> examples[]={
         {"dangqian","当前"},{"fan'an","翻案"},{"pi'ao","皮袄"},{"ji'ang","激昂"},{"ni","你"},{"hao","好"},{"wo","我"},{"shi","是"},{"xian","先"},{"xi'an","西安"},
         {"nihao","你好"},{"ni'hao","你好"},{"nh","你好"},{"nhsj","你好世界"},
@@ -74,9 +77,9 @@ int main() {
     type("haox\b");
     assert(s.raw()=="nihao");
     assert(s.key('\r',lex).commit=="nihao");
-    type("zzzz");
-    assert(s.key(' ',lex).commit=="zzzz " && s.raw().empty());
-    type("zzzz");
+    type("zzzx");
+    assert(s.key(' ',lex).commit=="zzzx " && s.raw().empty());
+    type("zzzx");
     assert(s.key(27,lex).handled && s.raw().empty());
     assert(!s.key(' ',lex).handled && !s.key('1',lex).handled && !s.key('A',lex).handled);
     s.clear();
@@ -86,8 +89,19 @@ int main() {
     type(std::string(limit,'q'));
     assert(s.raw().size()==limit);
     s.clear();
+    // Paging to the end always reaches every character of the first syllable.
+    for (std::string raw:{"nihaoshijie","chenmushi","shijian","jintianwanshangqunaer","wom"}) {
+        type(raw);
+        std::string head=raw.substr(0,raw=="chenmushi" ? 4 : raw=="shijian" || raw=="jintianwanshangqunaer" ? 3 : 2);
+        const std::set<std::string> have(s.choices().begin(),s.choices().end());
+        for (const auto& word:lex.lookup(head)) if (word.size()==3 && !have.count(word)) {
+            std::cerr<<raw<<" cannot reach "<<word<<"\n";
+            return 1;
+        }
+        s.clear();
+    }
     std::mt19937 rng(42);
-    std::string keys="abcdefghijklmnopqrstuvwxyz''=-1234567890 \r\b\033,.?";
+    std::string keys="abcdefghijklmnopqrstuvwxyz''=-1234567890 \r\b\033\t\031,.?\"<_";
     for (char c:{PYA_KEY_HOME,PYA_KEY_END,PYA_KEY_LEFT,PYA_KEY_RIGHT,PYA_KEY_DELETE,
                  PYA_KEY_PAGE_UP,PYA_KEY_PAGE_DOWN}) keys+=c;
     for (int i=0;i<20000;++i) {
@@ -95,10 +109,11 @@ int main() {
         assert(s.raw().size()<=limit);
         assert(s.offset()%pageSize==0);
         assert(!s.offset() || s.offset()<s.choices().size());
+        assert(s.choices().empty() || s.offset()+s.focus()<s.choices().size());
         assert(s.cursor()<=s.raw().size() && s.selectionLength()<=s.raw().size());
         if(s.raw().empty()) assert(s.choices().empty() && !s.cursor());
         if(!result.commit.empty() && !s.raw().empty())
-            assert(s.cursor()==s.raw().size() && s.choices()==lex.lookup(s.raw()));
+            assert(s.cursor()==s.raw().size() && (s.choices().empty() || s.reading()==s.raw()));
     }
     std::cout<<std::size(examples)<<" top choices, session checks and 20000 seeded keystrokes passed\n";
 }

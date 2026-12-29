@@ -5,6 +5,28 @@
 #include <iostream>
 #include <unordered_map>
 
+// Every word from the open list is offered for its own spelling.
+inline bool testLexicon(const pya::Lexicon& lex) {
+    std::ifstream in("Data/lexicon.tsv");
+    std::string line;
+    std::getline(in,line);
+    int total=0, first=0, page=0;
+    while (std::getline(in,line)) {
+        const auto a=line.find('\t'), b=line.find('\t',a+1);
+        auto key=line.substr(0,a);
+        const auto text=line.substr(a+1,b-a-1);
+        key.erase(std::remove(key.begin(),key.end(),'\''),key.end());
+        const auto list=lex.lookup(key);
+        const auto it=std::find(list.begin(),list.end(),text);
+        if (it==list.end()) { std::cerr<<"Unreachable "<<key<<' '<<text<<'\n'; return false; }
+        ++total;
+        first+=it==list.begin();
+        page+=it-list.begin()<int(pya::pageSize);
+    }
+    std::cout<<"Open word list: "<<first<<" first, "<<page<<'/'<<total<<" on first page\n";
+    return total>40000;
+}
+
 // This measures the reachability of bundled spellings, not field accuracy.
 inline bool testShortWords(const pya::Lexicon& lex) {
     struct Count { int total=0, first=0, page=0; } stats[5];
